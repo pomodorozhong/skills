@@ -10,6 +10,6 @@ Use the best source available, and say which one each estimate came from in the 
 Then:
 
 - **Time measured elsewhere doesn't carry over:** a time from another machine, or from a run that shared the machine with other heavy work, is a guess.
-- **Add slack:** keep about 15% of the window free, and more when the estimates are guesses.
+- **Guesses need more slack:** when an estimate is a guess, leave more of the window free than usual.
 - **A resumed job:** estimate only the work left, such as the inputs without a finished marker.
 - **First run of a step:** the first run may download or build things that later runs reuse. Do that ahead of time, or add it to the estimate.

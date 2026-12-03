@@ -1,13 +1,13 @@
 ---
 name: batching-long-jobs
-description: Plan long jobs (model runs, benchmarks, builds, data processing) to run while the user is away from the computer, and write them as one disposable, resumable run folder that reports how long each step took. Use when the user will be away, on a break, or asleep for a while and wants jobs run meanwhile, asks to chain long runs back to back, or asks for an overnight or disposable run script. Not for scripts that belong in a project.
+description: Plan long jobs (model runs, benchmarks, builds, data processing) to run while the user is away from the computer, and write them as one disposable, resumable run folder that reports how long each step took. Use when the user will be away, on a break, or asleep for a while and wants jobs run meanwhile, asks to chain long runs back to back, or asks for an overnight or disposable run script. Not for scripts that belong in a project, or for jobs on a recurring schedule or at a set time.
 ---
 
 # Batch long jobs
 
 Turn a list of long jobs and a time window into one run folder the user can start before leaving, stop at any time, and resume. When the user is back, the run's report says what ran, how long each step took and where each output is.
 
-The run folder is disposable and lives outside every Git repository. It never commits, pushes, switches branches or edits a project's files: it only runs jobs and writes their outputs.
+The run folder is disposable and lives outside every Git repository. It never commits, pushes, switches branches or edits a project's code or settings: it only runs jobs and writes their outputs.
 
 ## 1. Collect the jobs
 
@@ -27,6 +27,15 @@ Ask about anything you can't find. Don't guess a command.
 - Order the jobs: `whole` steps first, by priority; `checkpoints` steps last, the most often saved at the very end. If the user is back early, or the estimates are off, stopping then loses only the progress since a checkpoint.
 - Keep about 15% of the window free. A `whole` step that doesn't fit stays out; the last `checkpoints` step may run past the planned end, since the deadline stops it.
 - Show the plan before writing anything: a table of the steps in order, with kind, estimate and expected end time; what stopping during each step would lose; and the jobs left out, with the reason. Wait for the user's approval or edits.
+
+For example, for a 3-hour window starting at 13:20:
+
+| # | Step | Kind | Estimate | Ends | Stopping during it loses |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Train the small model | whole | 45 min | 14:05 | all of it |
+| 2 | Score every input | checkpoints, about every 6 min | 90 min | 15:35 | up to 6 min |
+
+Left out: the full benchmark (about 4 hours, doesn't fit the window).
 
 ## 3. Write the run folder
 
