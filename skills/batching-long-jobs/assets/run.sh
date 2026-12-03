@@ -220,9 +220,10 @@ dry_run_end() {  # print the report a run would end with, then exit 1 if a step 
     exit 0
 }
 
-stop_step() {  # stop the running step and everything it started
+stop_step() {  # stop the running step and everything it started; CONT wakes a stopped one so it gets the TERM
     [ -n "$CURRENT" ] || return 0
     kill -TERM -- "-$CURRENT" 2>/dev/null || kill -TERM "$CURRENT" 2>/dev/null
+    kill -CONT -- "-$CURRENT" 2>/dev/null || kill -CONT "$CURRENT" 2>/dev/null
 }
 
 attempt_end() {  # attempt_end EPOCH: set this attempt's end time in attempts.tsv
@@ -231,6 +232,7 @@ attempt_end() {  # attempt_end EPOCH: set this attempt's end time in attempts.ts
 }
 
 step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND sees STEP_OUT, its output folder)
+    # COMMAND reads no input: a question it asks gets end-of-input instead of waiting for someone who is away.
     local name=$1 output=$2 minutes=$3 kind=$4 now begun status label=""; shift 4
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
     STEP_NO=$((STEP_NO + 1))
@@ -251,7 +253,7 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     echo "== $(date +%H:%M) $name ($kind, about $minutes min) -> $output"
     begun=$(date +%s)
     printf "%s\t%s\n" "$name" "$begun" > current
-    STEP_OUT=$output "$@" &
+    STEP_OUT=$output "$@" < /dev/null &
     CURRENT=$!
     while kill -0 "$CURRENT" 2>/dev/null; do
         if [ "$STOPPING" = 1 ]; then label="stopped by you"; stop_step; break; fi

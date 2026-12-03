@@ -3,6 +3,8 @@
 Run from the repo root: python3 -m unittest discover tests
 """
 import os
+import pty
+import select
 import shutil
 import signal
 import subprocess
@@ -176,6 +178,52 @@ class RunTemplateTests(unittest.TestCase):
         self.assertIn('Slow (try 1)', history)
         self.assertRegex(history, r'After \(try 1\) +not started \(run stopped\)')
         self.assertIn('After (try 2)', history)
+
+    def test_a_step_that_asks_a_question_does_not_wait_for_an_answer(self):
+        # Run in a real terminal: there a step reading it would be stopped by SIGTTIN and the run would hang.
+        make_run(self.folder, 'step "Ask" out/ask 1 whole sh -c \'read answer; echo "[$answer]" > "$STEP_OUT/a"\'\n')
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.folder)
+            os.environ['PATH'] = '/usr/bin:/bin'
+            os.execv(str(self.folder / 'run.sh'), ['run.sh'])
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            if select.select([fd], [], [], 0.2)[0]:
+                try:
+                    os.read(fd, 4096)
+                except OSError:
+                    pass
+            done, _ = os.waitpid(pid, os.WNOHANG)
+            if done:
+                break
+        else:
+            os.killpg(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        os.close(fd)
+        self.assertTrue(done, 'the run waited for input')
+        self.assertEqual((self.folder / 'out/ask/a').read_text(), '[]\n')
+
+    def test_ctrl_c_stops_a_step_that_is_paused(self):
+        make_run(self.folder, 'step "Paused" out/paused 1 checkpoints sh -c \'echo $$ > "$RUN_DIR/step.pid"; kill -STOP $$\'\n')
+        process = subprocess.Popen([str(self.folder / 'run.sh')], cwd=self.folder,
+                                   env=dict(os.environ, PATH='/usr/bin:/bin'),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        time.sleep(2)
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=10)
+        self.assertEqual([r[1:] for r in rows(self.folder)], [('Paused', 'stopped by you; resumes')])
+        step_pid = int((self.folder / 'step.pid').read_text())
+        for _ in range(50):  # the paused step was woken and stopped, not left behind paused
+            try:
+                os.kill(step_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            os.kill(step_pid, signal.SIGKILL)
+            self.fail('the paused step was left running')
 
     def test_an_attempt_cut_off_by_a_crash_still_counts(self):
         make_run(self.folder, 'step "Quick" out/quick 1 whole true\n'
