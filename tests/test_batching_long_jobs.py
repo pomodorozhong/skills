@@ -87,6 +87,10 @@ class RunTemplateTests(unittest.TestCase):
         self.run_script()
         self.assertEqual([r[1:] for r in rows(self.folder)],
                          [('Prepare', 'ok'), ('Build', 'skipped (not ready)'), ('Use', 'ok')])
+        # A step that didn't start gets no output folder, and the report says so.
+        self.assertFalse((self.folder / 'out/build').exists())
+        self.assertTrue((self.folder / 'out/use').is_dir())
+        self.assertIn(str(self.folder / 'out/build') + ' (not created)', (self.folder / 'report.txt').read_text())
 
     def test_deadline_skips_whole_steps_and_stops_checkpointed_ones(self):
         make_run(self.folder, '\n'.join([

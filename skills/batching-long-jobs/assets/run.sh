@@ -121,13 +121,13 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
         virtual_now=$end WOULD_RUN="$WOULD_RUN$name|"
         return 0
     fi
-    mkdir -p "$output"
-    output=$(cd "$output" && pwd)
-    if [ -n "$label" ]; then
+    case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
+    if [ -n "$label" ]; then  # a step that doesn't start gets no output folder, so nothing looks half done
         echo "-- $(date +%H:%M) $name: $label"
         record "$name" "$label" 0 "$now" "$now" "$output"
         return 1
     fi
+    mkdir -p "$output" && output=$(cd "$output" && pwd)
     echo "== $(date +%H:%M) $name ($kind, about $minutes min) -> $output"
     begun=$(date +%s)
     STEP_OUT=$output "$@" &
@@ -169,7 +169,9 @@ report() {  # print the report (and keep it in report.txt); in a run, first reco
         fi
         [ "$deadline" -gt 0 ] && echo "  Deadline $(clock "$deadline")"
         echo "  Outputs:"
-        [ -f steps.tsv ] && awk -F'\t' '!seen[$2]++ { printf "    %-30s %s\n", $2, $7 }' steps.tsv
+        [ -f steps.tsv ] && awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 }' steps.tsv | while IFS=$'\t' read -r name output; do
+            printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || echo " (not created)")"
+        done
         echo "  Report: $RUN_DIR/report.txt"
     } | if [ "$MODE" = run ]; then tee report.txt; else cat; fi
 }
