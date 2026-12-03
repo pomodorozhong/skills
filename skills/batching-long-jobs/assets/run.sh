@@ -20,7 +20,8 @@
 #
 # Report files, kept across attempts so a resumed run is reported whole (delete them to start the report over):
 #   steps.tsv     one line per step outcome: attempt, step, status, seconds, start, end (epoch), output folder
-#   attempts.tsv  one line per attempt: attempt, start, end (epoch)
+#   attempts.tsv  one line per attempt: attempt, start, end (epoch); written when the attempt starts and its end
+#                 moved on after each step, so an attempt cut off by a crash or a reboot still counts
 #   report.txt    the last report with every attempt; the terminal shows only each step's newest result
 # While a run is going, `running` holds its process and attempt and `current` the step it is on; --progress
 # reads them, and a second ./run.sh refuses to start.
@@ -224,6 +225,11 @@ stop_step() {  # stop the running step and everything it started
     kill -TERM -- "-$CURRENT" 2>/dev/null || kill -TERM "$CURRENT" 2>/dev/null
 }
 
+attempt_end() {  # attempt_end EPOCH: set this attempt's end time in attempts.tsv
+    awk -F'\t' -v OFS='\t' -v a="$attempt" -v e="$1" '$1 == a { $3 = e } { print }' attempts.tsv > attempts.tsv.new \
+        && mv attempts.tsv.new attempts.tsv
+}
+
 step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND sees STEP_OUT, its output folder)
     local name=$1 output=$2 minutes=$3 kind=$4 now begun status label=""; shift 4
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
@@ -259,13 +265,15 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
         if [ $status -eq 0 ]; then label=ok; else label="failed ($status)"; fi
     fi
     [ "$label" != ok ] && [ "$label" != "failed ($status)" ] && [ "$kind" = checkpoints ] && label="$label; resumes"
-    record "$name" "$label" $(( $(date +%s) - begun )) "$begun" "$(date +%s)" "$output"
+    now=$(date +%s)
+    record "$name" "$label" $((now - begun)) "$begun" "$now" "$output"
+    attempt_end "$now"
     [ "$label" = ok ]
 }
 
 report() {  # print the report, newest result per step; in a run, first record this attempt and keep the full history
     local now=$(date +%s) total=0 attempts=0 a begun end
-    if [ "$MODE" = run ]; then printf "%s\t%s\t%s\n" "$attempt" "$attempt_start" "$now" >> attempts.tsv; fi
+    if [ "$MODE" = run ]; then attempt_end "$now"; fi
     [ -f attempts.tsv ] && attempts=$(wc -l < attempts.tsv | tr -d ' ')
     [ -f attempts.tsv ] && while IFS=$'\t' read -r a begun end; do total=$((total + end - begun)); done < attempts.tsv
     if [ "$MODE" = dry-run ]; then  # count this attempt as the run would, ending when the dry run expects
@@ -311,6 +319,7 @@ if [ "$MODE" = run ]; then
         exit 1
     fi
     printf "%s\t%s\t%s\n" $$ "$attempt" "$attempt_start" > running
+    printf "%s\t%s\t%s\n" "$attempt" "$attempt_start" "$attempt_start" >> attempts.tsv
     rm -f current
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started

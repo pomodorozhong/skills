@@ -177,6 +177,25 @@ class RunTemplateTests(unittest.TestCase):
         self.assertRegex(history, r'After \(try 1\) +not started \(run stopped\)')
         self.assertIn('After (try 2)', history)
 
+    def test_an_attempt_cut_off_by_a_crash_still_counts(self):
+        make_run(self.folder, 'step "Quick" out/quick 1 whole true\n'
+                              'step "Slow" out/slow 1 checkpoints sh -c \'echo $$ > "$RUN_DIR/step.pid"; exec sleep 30\'\n')
+        process = subprocess.Popen([str(self.folder / 'run.sh')], cwd=self.folder,
+                                   env=dict(os.environ, PATH='/usr/bin:/bin'),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        time.sleep(2)
+        process.kill()  # like a reboot: no trap runs
+        process.wait()
+        os.kill(int((self.folder / 'step.pid').read_text()), signal.SIGKILL)
+        make_run(self.folder, 'step "Quick" out/quick 1 whole true\nstep "Slow" out/slow 1 checkpoints true\n')
+        self.assertEqual(self.run_script().returncode, 0)
+        attempts = [line.split('\t') for line in (self.folder / 'attempts.tsv').read_text().splitlines()]
+        self.assertEqual([a[0] for a in attempts], ['1', '2'])
+        self.assertGreaterEqual(int(attempts[0][2]), int(attempts[0][1]))  # the cut-off attempt kept an end time
+        self.assertEqual(rows(self.folder), [('1', 'Quick', 'ok'), ('2', 'Slow', 'ok')])
+        self.assertIn('2 attempt(s)', (self.folder / 'report.txt').read_text())
+
 
 if __name__ == '__main__':
     unittest.main()
