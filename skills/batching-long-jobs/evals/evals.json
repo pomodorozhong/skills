@@ -20,7 +20,7 @@
       "Reads report.txt or runs ./run.sh --status, and each step's output",
       "Reports each step's outcome and time against its estimate",
       "Estimates only the work B has left, not its full time",
-      "Gives a resume command with a new deadline, such as ./run.sh --for 60",
+      "Sets MINUTES_AWAY in run.sh to 60, runs ./run.sh --check, and gives ./run.sh as the resume command, with no command-line options",
       "Fills in the README's Results section"
     ]
   },

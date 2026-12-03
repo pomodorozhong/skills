@@ -5,11 +5,13 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --for 180       the same, with a deadline 180 minutes from now
-#   ./run.sh --until 12:30   the same, with a deadline at 12:30 (tomorrow if that time has passed today)
 #   ./run.sh --check         run only the readiness checks and print the plan with expected end times
 #   ./run.sh --status        print the report so far, run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
+#
+# The run has a deadline: MINUTES_AWAY below, counted from when it starts. It was set when the run was planned, to
+# the time you said you'd be away, and the steps were chosen to fit it. To resume for a different length of time,
+# change MINUTES_AWAY first.
 #
 # Steps run one after another, in the order below, and a failed or skipped step doesn't stop the ones after it.
 # Each step is `whole` (stopping it loses all its work, so it only starts if it fits before the deadline and is
@@ -22,16 +24,15 @@
 #   attempts.tsv  one line per attempt: attempt, start, end (epoch)
 #   report.txt    the last report printed
 set -u
+MINUTES_AWAY=120  # how long you're away; the steps below were planned to fit it. 0 means no deadline
 
 export RUN_DIR=$(cd "$(dirname "$0")" && pwd)  # steps can read it too
 cd "$RUN_DIR"
 
 usage() { grep -E '^#   (\./run\.sh|Ctrl-C)' "$0" | sed 's/^# //' >&2; exit 2; }
-MODE=run UNTIL="" FOR=""
+MODE=run
 while [ $# -gt 0 ]; do
     case $1 in
-        --until) [ $# -ge 2 ] || usage; UNTIL=$2; shift 2 ;;
-        --for) [ $# -ge 2 ] || usage; FOR=$2; shift 2 ;;
         --check) MODE=check; shift ;;
         --status) MODE=status; shift ;;
         *) usage ;;
@@ -42,15 +43,10 @@ at() {  # at +FORMAT EPOCH, on macOS and Linux
     date -r "$2" "$1" 2>/dev/null || date -d "@$2" "$1"
 }
 
-deadline=${RUN_DEADLINE:-0}  # epoch seconds; RUN_DEADLINE is for tests
-if [ -n "$FOR" ]; then
-    case $FOR in *[!0-9]*|"") echo "--for takes whole minutes" >&2; exit 2 ;; esac
-    deadline=$(( $(date +%s) + FOR * 60 ))
-elif [ -n "$UNTIL" ]; then
-    deadline=$(date -j -f "%Y-%m-%d %H:%M" "$(date +%F) $UNTIL" +%s 2>/dev/null || date -d "$UNTIL" +%s 2>/dev/null) \
-        || { echo "--until takes a time such as 12:30" >&2; exit 2; }
-    [ "$deadline" -gt "$(date +%s)" ] || deadline=$((deadline + 86400))
-fi
+case $MINUTES_AWAY in *[!0-9]*|"") echo "MINUTES_AWAY must be whole minutes" >&2; exit 2 ;; esac
+deadline=0  # epoch seconds
+[ "$MINUTES_AWAY" -gt 0 ] && deadline=$(( $(date +%s) + MINUTES_AWAY * 60 ))
+[ -n "${RUN_DEADLINE:-}" ] && deadline=$RUN_DEADLINE  # for tests, which need a deadline in seconds
 
 attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)

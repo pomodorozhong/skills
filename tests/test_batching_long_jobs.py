@@ -110,6 +110,14 @@ class RunTemplateTests(unittest.TestCase):
                          [('Too long', 'skipped (no time)'), ('Short', 'ok'),
                           ('Resumable', 'stopped at deadline; resumes')])
 
+    def test_the_deadline_is_set_in_the_script(self):
+        shutil.copy(TEMPLATE, self.folder / 'run.sh')
+        # The example's 120 minutes fit the 45-minute whole step, then stop the 90-minute checkpointed one.
+        plan = self.run_script('--check').stdout
+        self.assertIn('stopped at the deadline', plan)
+        self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time options on the command line
+        self.assertFalse((self.folder / 'steps.tsv').exists())
+
     def test_ctrl_c_stops_the_step_and_the_rest(self):
         make_run(self.folder, '\n'.join([
             'step "Slow" out/slow 1 checkpoints sleep 30',

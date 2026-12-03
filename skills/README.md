@@ -26,7 +26,7 @@ These set the tools and layout an agent reaches for when you haven't said otherw
 
 | Skill | What it does | Needs | Try it |
 | --- | --- | --- | --- |
-| [`batching-long-jobs`](batching-long-jobs/SKILL.md) | Plans long jobs to run while you're away: orders them so stopping early loses little (steps that can't resume first, steps that resume last), fits them to the time you'll be gone, and writes one disposable run folder with a README and a script. The script resumes after a stop, honors a deadline, gives each step its own output folder, and reports how long each step took and when it ended. | bash | "I'm away for 3 hours, run these two benchmarks" |
+| [`batching-long-jobs`](batching-long-jobs/SKILL.md) | Plans long jobs to run while you're away: orders them so stopping early loses little (steps that can't resume first, steps that resume last), fits them to the time you'll be gone, and writes one disposable run folder with a README and a script. The script resumes after a stop, stops by itself when you're due back, gives each step its own output folder, and reports how long each step took and when it ended. | bash | "I'm away for 3 hours, run these two benchmarks" |
 
 ## Skill authoring
 
