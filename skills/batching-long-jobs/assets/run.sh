@@ -5,8 +5,8 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --check         run only the readiness checks and print the plan with expected end times
-#   ./run.sh --status        print the report so far, run nothing
+#   ./run.sh --dry-run       run only the readiness checks and print the plan with expected end times
+#   ./run.sh --progress      print the report so far, run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
 #
 # The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
@@ -29,8 +29,8 @@ usage() { grep -E '^#   (\./run\.sh|Ctrl-C)' "$0" | sed 's/^# //' >&2; exit 2; }
 MODE=run
 while [ $# -gt 0 ]; do
     case $1 in
-        --check) MODE=check; shift ;;
-        --status) MODE=status; shift ;;
+        --dry-run) MODE=dry-run; shift ;;
+        --progress) MODE=progress; shift ;;
         *) usage ;;
     esac
 done
@@ -59,7 +59,7 @@ record() {  # record STEP STATUS SECONDS START END OUTPUT
     printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$attempt" "$@" >> steps.tsv
 }
 
-ok() {  # ok STEP: the step finished in this or an earlier attempt (in --check, also: it would run)
+ok() {  # ok STEP: the step finished in this or an earlier attempt (in --dry-run, also: it would run)
     case $WOULD_RUN in *"|$1|"*) return 0 ;; esac
     [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n && $3 == "ok" { found = 1 } END { exit !found }' steps.tsv
 }
@@ -91,11 +91,11 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
     now=$(date +%s)
-    [ "$MODE" = check ] && now=$virtual_now
+    [ "$MODE" = dry-run ] && now=$virtual_now
     if [ "$STOPPING" = 1 ]; then label="not started (run stopped)"
     elif ! is_ready "$name"; then label="skipped (not ready)"
     fi
-    if [ "$MODE" = check ]; then
+    if [ "$MODE" = dry-run ]; then
         if [ -n "$label" ]; then printf "  %-30s %s\n" "$name" "$label"; return 1; fi
         local end=$((now + minutes * 60))
         printf "  %-30s %-11s %6s min  %s -> %s\n" "$name" "$kind" "$minutes" "$(clock "$now")" "$(clock "$end")"
@@ -153,7 +153,7 @@ report() {  # print the report (and keep it in report.txt); in a run, first reco
     } | if [ "$MODE" = run ]; then tee report.txt; else cat; fi
 }
 
-if [ "$MODE" = status ]; then report; exit 0; fi
+if [ "$MODE" = progress ]; then report; exit 0; fi
 if [ "$MODE" = run ]; then
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started

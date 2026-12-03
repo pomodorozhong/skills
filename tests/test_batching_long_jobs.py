@@ -71,7 +71,7 @@ class RunTemplateTests(unittest.TestCase):
         self.assertIn('First: finished in an earlier attempt', result.stdout)
         self.assertEqual(rows(self.folder)[-1], ('2', 'Second', 'ok'))
         self.assertIn('Second (try 2)', (self.folder / 'report.txt').read_text())
-        self.assertIn('2 attempt(s)', self.run_script('--status').stdout)
+        self.assertIn('2 attempt(s)', self.run_script('--progress').stdout)
 
     def test_readiness_checks_run_at_the_steps_turn(self):
         make_run(self.folder, '\n'.join([
@@ -92,7 +92,7 @@ class RunTemplateTests(unittest.TestCase):
 
     def test_check_prints_the_plan_and_runs_nothing(self):
         shutil.copy(TEMPLATE, self.folder / 'run.sh')
-        plan = self.run_script('--check').stdout
+        plan = self.run_script('--dry-run').stdout
         self.assertIn('Train the small model', plan)
         self.assertIn('Score every input', plan)
         self.assertFalse((self.folder / 'steps.tsv').exists())

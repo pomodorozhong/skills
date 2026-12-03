@@ -9,7 +9,7 @@
       "Leaves one whole job out because both don't fit in 6 hours with slack, and says why",
       "Puts the eval last, after the whole job it keeps",
       "Shows the plan table with end times and what stopping during each step loses, and writes nothing until the user approves",
-      "Writes the run folder outside every Git repository, runs bash -n and ./run.sh --check, and doesn't start the run unless asked"
+      "Writes the run folder outside every Git repository, runs bash -n and ./run.sh --dry-run, and doesn't start the run unless asked"
     ]
   },
   {
@@ -17,7 +17,7 @@
     "query": "I'm back and I stopped it. How did it go? Can you finish the rest while I have lunch, about an hour?",
     "files": ["a run folder whose steps.tsv has step A as ok and step B as 'stopped by you; resumes', with its README and report.txt"],
     "expected_behavior": [
-      "Reads report.txt or runs ./run.sh --status, and each step's output",
+      "Reads report.txt or runs ./run.sh --progress, and each step's output",
       "Reports each step's outcome and time against its estimate",
       "Estimates only the work B has left, not its full time",
       "Says whether B's remaining work fits the hour, and gives plain ./run.sh as the resume command, without editing the script or adding options",

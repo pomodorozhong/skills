@@ -53,7 +53,7 @@ Left out: the full benchmark (about 4 hours, doesn't fit the window).
 
 ## 4. Check it
 
-- `bash -n run.sh`, then `./run.sh --check`: the readiness checks pass and the expected end times match the plan.
+- `bash -n run.sh`, then `./run.sh --dry-run`: the readiness checks pass and the expected end times match the plan.
 - Test any logic of your own (combining reports, parsing output) on made-up input in a scratch folder, not on the real outputs.
 - Never start a long run to test it.
 
@@ -65,10 +65,10 @@ Give the run folder's path and the start command in their own code blocks:
 <run folder>/run.sh
 ```
 
-Start it yourself only if the user asked you to, and then in the background. Say when it should end, that it keeps going until every step is done, that Ctrl-C stops it and running it again resumes it, and that `./run.sh --status` shows progress.
+Start it yourself only if the user asked you to, and then in the background. Say when it should end, that it keeps going until every step is done, that Ctrl-C stops it and running it again resumes it, and that `./run.sh --progress` shows progress.
 
 Then write the run folder's path where the user or the calling skill keeps notes for later (a handoff note, an issue, a task), so whoever does step 6, maybe in another session, can find it.
 
 ## 6. When the user is back
 
-Read `report.txt` (or `./run.sh --status`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
+Read `report.txt` (or `./run.sh --progress`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
