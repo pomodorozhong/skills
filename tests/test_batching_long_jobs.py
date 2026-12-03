@@ -164,6 +164,18 @@ class RunTemplateTests(unittest.TestCase):
         self.assertIn('Run report', output)
         self.assertEqual([r[1:] for r in rows(self.folder)],
                          [('Slow', 'stopped by you; resumes'), ('After', 'not started (run stopped)')])
+        self.assertIn('not started (run stopped)', (self.folder / 'report.txt').read_text())
+        make_run(self.folder, 'step "Slow" out/slow 1 checkpoints true\nstep "After" out/after 1 whole true\n')
+        shown = self.run_script().stdout
+        # The terminal shows each step's newest result; report.txt keeps every attempt.
+        self.assertNotIn('not started', shown)
+        self.assertNotIn('stopped by you', shown)
+        self.assertRegex(shown, r'Slow +ok')
+        self.assertRegex(shown, r'After +ok')
+        history = (self.folder / 'report.txt').read_text()
+        self.assertIn('Slow (try 1)', history)
+        self.assertRegex(history, r'After \(try 1\) +not started \(run stopped\)')
+        self.assertIn('After (try 2)', history)
 
 
 if __name__ == '__main__':

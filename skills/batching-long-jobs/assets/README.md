@@ -32,7 +32,7 @@ Needs: <checkouts with their branch and commit, environments, models and data, a
 
 - `run.sh`: the steps.
 - `run.log`: everything printed, across attempts.
-- `report.txt`: the last report, with how long each step took and when it ended, and the same for the whole run. `steps.tsv` and `attempts.tsv` keep every attempt.
+- `report.txt`: the last report, with every attempt of every step: how long it took and when it ended, and the same for the whole run. The report printed at the end of a run shows only each step's newest result. `steps.tsv` and `attempts.tsv` keep the raw records.
 - `out/<step>/`: outputs new to this run. <Steps that write into a project's own output folder instead, and why it stays there.>
 
 ## Results

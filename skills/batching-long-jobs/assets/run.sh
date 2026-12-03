@@ -21,7 +21,7 @@
 # Report files, kept across attempts so a resumed run is reported whole (delete them to start the report over):
 #   steps.tsv     one line per step outcome: attempt, step, status, seconds, start, end (epoch), output folder
 #   attempts.tsv  one line per attempt: attempt, start, end (epoch)
-#   report.txt    the last report printed
+#   report.txt    the last report with every attempt; the terminal shows only each step's newest result
 # While a run is going, `running` holds its process and attempt and `current` the step it is on; --progress
 # reads them, and a second ./run.sh refuses to start.
 set -u
@@ -97,8 +97,9 @@ quote() {  # print the arguments as a command to copy: plain words as they are, 
     printf '%s' "${out# }"
 }
 
-last_row() {  # last_row STEP: the step's latest line in steps.tsv
-    [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n { row = $0 } END { if (row != "") print row }' steps.tsv
+last_row() {  # last_row STEP: the step's latest line in steps.tsv, leaving out attempts that never reached it
+    [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n && $3 != "not started (run stopped)" { row = $0 }
+        END { if (row != "") print row }' steps.tsv
 }
 
 dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...: the lines a run would print, without running
@@ -262,32 +263,42 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     [ "$label" = ok ]
 }
 
-report() {  # print the report (and keep it in report.txt); in a run, first record this attempt
-    local now=$(date +%s) a name status secs begun end output total=0 attempts=0 width=30
+report() {  # print the report, newest result per step; in a run, first record this attempt and keep the full history
+    local now=$(date +%s) total=0 attempts=0 a begun end
     if [ "$MODE" = run ]; then printf "%s\t%s\t%s\n" "$attempt" "$attempt_start" "$now" >> attempts.tsv; fi
     [ -f attempts.tsv ] && attempts=$(wc -l < attempts.tsv | tr -d ' ')
     [ -f attempts.tsv ] && while IFS=$'\t' read -r a begun end; do total=$((total + end - begun)); done < attempts.tsv
     if [ "$MODE" = dry-run ]; then  # count this attempt as the run would, ending when the dry run expects
         now=$virtual_now attempts=$((attempts + 1)) total=$((total + virtual_now - attempt_start))
     fi
-    {
-        echo
-        echo "Run report: $(basename "$RUN_DIR")$( [ "$MODE" = dry-run ] && echo " (dry run: expected)")"
-        printf "  %-*s %-32s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
-        all_rows | while IFS=$'\t' read -r a name status secs begun end output; do
-            [ "$attempts" -gt 1 ] && name="$name (try $a)"
-            printf "  %-*s %-32s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
-        done
-        if [ "$attempts" -gt 0 ]; then
-            printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
-            echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
-        fi
-        echo "  Outputs:"
-        all_rows | awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 "\t" $3 }' | while IFS=$'\t' read -r name output status; do
-            printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || [ "$status" = "would run" ] || echo " (not created)")"
-        done
-        echo "  Report: $RUN_DIR/report.txt"
-    } | if [ "$MODE" = run ]; then tee report.txt; else cat; fi
+    if [ "$MODE" = run ]; then report_text history > report.txt; fi
+    report_text newest
+}
+
+report_text() {  # report_text newest|history: one line per step with its newest result, or one per attempt
+    local view=$1 a name status secs begun end output width=30
+    echo
+    echo "Run report: $(basename "$RUN_DIR")$( [ "$MODE" = dry-run ] && echo " (dry run: expected)")"
+    printf "  %-*s %-32s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
+    if [ "$view" = newest ]; then
+        all_rows | awk -F'\t' '!($2 in row) { order[++n] = $2 } { row[$2] = $0 } END { for (i = 1; i <= n; i++) print row[order[i]] }'
+    else
+        all_rows
+    fi | while IFS=$'\t' read -r a name status secs begun end output; do
+        [ "$view" = history ] && [ "$attempts" -gt 1 ] && name="$name (try $a)"
+        printf "  %-*s %-32s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
+    done
+    if [ "$attempts" -gt 0 ]; then
+        printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
+        echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
+    fi
+    echo "  Outputs:"
+    all_rows | awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 "\t" $3 }' | while IFS=$'\t' read -r name output status; do
+        printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || [ "$status" = "would run" ] || echo " (not created)")"
+    done
+    if [ "$view" = newest ] && [ "$MODE" = run ]; then
+        echo "  Every attempt: $RUN_DIR/report.txt"
+    fi
 }
 
 if [ -f running ]; then  # a run is going if its process is still alive
