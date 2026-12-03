@@ -4,10 +4,11 @@ Agent skills I use with Claude Code and Codex. Each one is a folder under `skill
 
 ## Skills
 
-Nine skills, in three groups. The full list, with what each one needs and a prompt to try it, is in [skills/README.md](skills/README.md).
+Ten skills, in four groups. The full list, with what each one needs and a prompt to try it, is in [skills/README.md](skills/README.md).
 
 - **Git and GitHub workflow:** `committing`, `opening-prs`, `proposing-stacks`, `applying-github-repo-defaults`
 - **Project defaults:** `applying-python-defaults`, `applying-jupyter-defaults`, `applying-web-defaults`, `applying-macos-storage-defaults`
+- **Running jobs:** `batching-long-jobs`
 - **Skill authoring:** `auditing-skills`
 
 ## Install

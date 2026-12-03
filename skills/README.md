@@ -22,6 +22,12 @@ These set the tools and layout an agent reaches for when you haven't said otherw
 | [`applying-web-defaults`](applying-web-defaults/SKILL.md) | Uses npm, Tailwind CSS, and a standard project layout for web projects such as Vite, React, or Next.js apps and static sites. | | "Start a small Vite site" |
 | [`applying-macos-storage-defaults`](applying-macos-storage-defaults/SKILL.md) | Decides where a macOS app keeps its data, caches, logs, preferences, temporary files, and user files, and asks before migrating an old layout. | | "Where should this Mac app store its cache?" |
 
+## Running jobs
+
+| Skill | What it does | Needs | Try it |
+| --- | --- | --- | --- |
+| [`batching-long-jobs`](batching-long-jobs/SKILL.md) | Plans long jobs to run while you're away: orders them so stopping early loses little (steps that can't resume first, steps that resume last), fits them to the time you'll be gone, and writes one disposable run folder with a README and a script. The script resumes after a stop, gives each step its own output folder, and reports how long each step took and when it ended. | bash | "I'm away for 3 hours, run these two benchmarks" |
+
 ## Skill authoring
 
 | Skill | What it does | Needs | Try it |
