@@ -100,10 +100,14 @@ class RunTemplateTests(unittest.TestCase):
         ]))
         result = self.run_script('--dry-run')
         self.assertEqual(result.returncode, 0, result.stdout)
-        # The lines a run prints, and nothing else.
+        # The lines and report a run prints, with expected values, and nothing else.
         self.assertIn('First (whole, about 5 min) -> ' + str(self.folder / 'out/first') + '\n', result.stdout)
         self.assertIn('Later (checkpoints', result.stdout)  # ready, since First would run before it
         self.assertNotIn('touch', result.stdout)
+        self.assertIn('Run report: ' + self.folder.name + ' (dry run: expected)', result.stdout)
+        self.assertRegex(result.stdout, r'First +would run +5m00s')
+        self.assertRegex(result.stdout, r'Total +10m00s')
+        self.assertFalse((self.folder / 'report.txt').exists())
         self.assertFalse((self.folder / 'steps.tsv').exists())
         self.assertFalse((self.folder / 'out').exists())
         # A step that isn't ready makes the dry run fail, so an agent can rely on the exit code.
@@ -111,6 +115,7 @@ class RunTemplateTests(unittest.TestCase):
         result = self.run_script('--dry-run')
         self.assertEqual(result.returncode, 1)
         self.assertIn('Blocked: skipped (not ready)', result.stdout)
+        self.assertRegex(result.stdout, r'Blocked +skipped \(not ready\)')
         self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time limit: the run goes until it's done
 
     def test_progress_shows_the_running_step_and_a_second_run_refuses(self):

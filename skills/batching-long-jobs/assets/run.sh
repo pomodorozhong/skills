@@ -5,7 +5,7 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --dry-run       print the lines a run would print, at the times it expects; run no step
+#   ./run.sh --dry-run       print the lines and report a run would print, at the times it expects; run no step
 #                            (exit 1 if a step isn't ready)
 #   ./run.sh --progress      print each step as done, running or to do, and the expected end; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
@@ -46,7 +46,7 @@ attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)
 run_start=$( [ -f attempts.tsv ] && head -1 attempts.tsv | cut -f2 || echo "$attempt_start")
 READY_NAMES=() READY_CHECKS=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
-STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0
+STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0 DRY_ROWS=""
 
 duration() {  # 12360 -> 3h26m, 125 -> 2m05s, 9 -> 9s
     local s=$1
@@ -103,15 +103,30 @@ last_row() {  # last_row STEP: the step's latest line in steps.tsv
 dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...: the lines a run would print, without running
     local name=$1 output=$2 minutes=$3 kind=$4; shift 4
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
+    case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
+    [ -d "$output" ] && output=$(cd "$output" && pwd)
     if ! is_ready "$name"; then
         echo "-- $(clock "$virtual_now") $name: skipped (not ready)"
+        dry_record "$name" "skipped (not ready)" 0 "$output"
         NOT_READY=$((NOT_READY + 1))
         return 1
     fi
-    case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
-    [ -d "$output" ] && output=$(cd "$output" && pwd)
     echo "== $(clock "$virtual_now") $name ($kind, about $minutes min) -> $output"
-    virtual_now=$((virtual_now + minutes * 60)) WOULD_RUN="$WOULD_RUN$name|"
+    dry_record "$name" "would run" $((minutes * 60)) "$output"
+    WOULD_RUN="$WOULD_RUN$name|"
+}
+
+dry_record() {  # dry_record STEP STATUS SECONDS OUTPUT: a steps.tsv line kept in memory, and the clock moved on
+    DRY_ROWS="$DRY_ROWS$(printf "%s\t%s\t%s\t%s\t%s\t%s\t%s" "$attempt" "$1" "$2" "$3" "$virtual_now" \
+        $((virtual_now + $3)) "$4")
+"
+    virtual_now=$((virtual_now + $3))
+}
+
+all_rows() {  # every step outcome: steps.tsv, plus in a dry run the lines it expects to add
+    [ -f steps.tsv ] && cat steps.tsv
+    [ -n "$DRY_ROWS" ] && printf "%s" "$DRY_ROWS"
+    return 0
 }
 
 progress_step() {  # progress_step NAME MINUTES KIND
@@ -161,7 +176,8 @@ progress_end() {
     echo "Log: $RUN_DIR/run.log"
 }
 
-dry_run_end() {  # exit 1 if a step isn't ready
+dry_run_end() {  # print the report a run would end with, then exit 1 if a step isn't ready
+    report
     if [ "$NOT_READY" -gt 0 ]; then exit 1; fi
     exit 0
 }
@@ -215,21 +231,24 @@ report() {  # print the report (and keep it in report.txt); in a run, first reco
     if [ "$MODE" = run ]; then printf "%s\t%s\t%s\n" "$attempt" "$attempt_start" "$now" >> attempts.tsv; fi
     [ -f attempts.tsv ] && attempts=$(wc -l < attempts.tsv | tr -d ' ')
     [ -f attempts.tsv ] && while IFS=$'\t' read -r a begun end; do total=$((total + end - begun)); done < attempts.tsv
+    if [ "$MODE" = dry-run ]; then  # count this attempt as the run would, ending when the dry run expects
+        now=$virtual_now attempts=$((attempts + 1)) total=$((total + virtual_now - attempt_start))
+    fi
     {
         echo
-        echo "Run report: $(basename "$RUN_DIR")"
+        echo "Run report: $(basename "$RUN_DIR")$( [ "$MODE" = dry-run ] && echo " (dry run: expected)")"
         printf "  %-*s %-32s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
-        [ -f steps.tsv ] && while IFS=$'\t' read -r a name status secs begun end output; do
+        all_rows | while IFS=$'\t' read -r a name status secs begun end output; do
             [ "$attempts" -gt 1 ] && name="$name (try $a)"
             printf "  %-*s %-32s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
-        done < steps.tsv
+        done
         if [ "$attempts" -gt 0 ]; then
             printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
             echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
         fi
         echo "  Outputs:"
-        [ -f steps.tsv ] && awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 }' steps.tsv | while IFS=$'\t' read -r name output; do
-            printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || echo " (not created)")"
+        all_rows | awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 "\t" $3 }' | while IFS=$'\t' read -r name output status; do
+            printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || [ "$status" = "would run" ] || echo " (not created)")"
         done
         echo "  Report: $RUN_DIR/report.txt"
     } | if [ "$MODE" = run ]; then tee report.txt; else cat; fi
