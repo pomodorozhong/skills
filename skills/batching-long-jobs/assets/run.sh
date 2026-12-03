@@ -132,12 +132,16 @@ all_rows() {  # every step outcome: steps.tsv, plus in a dry run the lines it ex
     return 0
 }
 
+# Modification time in epoch seconds: GNU stat (Linux) takes -c %Y; macOS stat rejects -c and takes -f %m. Try GNU
+# first, because GNU stat accepts -f too but reads it as "report on the file system".
+if stat -c %Y . > /dev/null 2>&1; then MTIME_ARGS="-c %Y"; else MTIME_ARGS="-f %m"; fi
+
 mtime() {  # mtime FILE...: modification times in epoch seconds, on macOS and Linux
-    stat -f %m "$@" 2> /dev/null || stat -c %Y "$@" 2> /dev/null
+    stat $MTIME_ARGS "$@" 2> /dev/null
 }
 
 files_in() {  # files_in FOLDER: how many files are under FOLDER, and the newest one's modification time
-    find "$1" -type f -exec sh -c 'stat -f %m "$@" 2> /dev/null || stat -c %Y "$@"' sh {} + 2> /dev/null \
+    find "$1" -type f -exec stat $MTIME_ARGS {} + 2> /dev/null \
         | sort -n | awk '{ n++; t = $1 } END { print n + 0, t + 0 }'
 }
 

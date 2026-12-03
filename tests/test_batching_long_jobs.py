@@ -136,7 +136,7 @@ class RunTemplateTests(unittest.TestCase):
         self.assertRegex(progress, r'done +Quick')
         self.assertRegex(progress, r'running +Slow')
         self.assertRegex(progress, r'done +Quick .*\(estimate 1 min\)')
-        self.assertIn(': half way', progress)  # the running step's last output
+        self.assertRegex(progress, r'last output \d\S* ago: half way')  # the running step's last output, and when
         self.assertIn('1 file(s) in ' + str(self.folder / 'out/slow'), progress)
         self.assertIn('stopping now loses only the work since its last save', progress)
         self.assertRegex(progress, r'to do +Last')
