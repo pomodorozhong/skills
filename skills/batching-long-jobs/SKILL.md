@@ -67,6 +67,8 @@ Give the run folder's path and the start command in their own code blocks:
 
 Start it yourself only if the user asked you to, and then in the background. Say that Ctrl-C stops it and running it again resumes it, and that `./run.sh --status` shows progress.
 
+Then write the run folder's path where the user or the calling skill keeps notes for later (a handoff note, an issue, a task), so whoever does step 6, maybe in another session, can find it.
+
 ## 6. When the user is back
 
 Read `report.txt` (or `./run.sh --status`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and the command that resumes it. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
