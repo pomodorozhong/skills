@@ -100,10 +100,10 @@ class RunTemplateTests(unittest.TestCase):
         ]))
         result = self.run_script('--dry-run')
         self.assertEqual(result.returncode, 0, result.stdout)
-        # The same lines a run prints, with each step's command in place of its output.
-        self.assertIn('First (whole, about 5 min) -> ' + str(self.folder / 'out/first') + ' (new)', result.stdout)
-        self.assertIn('   $ sh -c \'touch "$STEP_OUT/x"\'', result.stdout)
+        # The lines a run prints, and nothing else.
+        self.assertIn('First (whole, about 5 min) -> ' + str(self.folder / 'out/first') + '\n', result.stdout)
         self.assertIn('Later (checkpoints', result.stdout)  # ready, since First would run before it
+        self.assertNotIn('touch', result.stdout)
         self.assertFalse((self.folder / 'steps.tsv').exists())
         self.assertFalse((self.folder / 'out').exists())
         # A step that isn't ready makes the dry run fail, so an agent can rely on the exit code.

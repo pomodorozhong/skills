@@ -5,8 +5,8 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --dry-run       print what a run would, with each step's command in place of its output; run no step
-#                            (exit 0 if every step would run or is done, 1 if any step isn't ready)
+#   ./run.sh --dry-run       print the lines a run would print, at the times it expects; run no step
+#                            (exit 1 if a step isn't ready)
 #   ./run.sh --progress      print each step as done, running or to do, and the expected end; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
 #
@@ -101,7 +101,7 @@ last_row() {  # last_row STEP: the step's latest line in steps.tsv
 }
 
 dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...: the lines a run would print, without running
-    local name=$1 output=$2 minutes=$3 kind=$4 state="new"; shift 4
+    local name=$1 output=$2 minutes=$3 kind=$4; shift 4
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
     if ! is_ready "$name"; then
         echo "-- $(clock "$virtual_now") $name: skipped (not ready)"
@@ -109,9 +109,8 @@ dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...: the lines 
         return 1
     fi
     case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
-    [ -d "$output" ] && output=$(cd "$output" && pwd) && state="has $(ls -A "$output" | wc -l | tr -d ' ') entries"
-    echo "== $(clock "$virtual_now") $name ($kind, about $minutes min) -> $output ($state)"
-    echo "   \$ $(quote "$@")"
+    [ -d "$output" ] && output=$(cd "$output" && pwd)
+    echo "== $(clock "$virtual_now") $name ($kind, about $minutes min) -> $output"
     virtual_now=$((virtual_now + minutes * 60)) WOULD_RUN="$WOULD_RUN$name|"
 }
 
@@ -162,13 +161,8 @@ progress_end() {
     echo "Log: $RUN_DIR/run.log"
 }
 
-dry_run_end() {
-    echo
-    if [ "$NOT_READY" -gt 0 ]; then
-        echo "Dry run, nothing ran: $NOT_READY step(s) not ready. Expected end: $(clock "$virtual_now")."
-        exit 1
-    fi
-    echo "Dry run, nothing ran: every step is ready. Expected end: $(clock "$virtual_now")."
+dry_run_end() {  # exit 1 if a step isn't ready
+    if [ "$NOT_READY" -gt 0 ]; then exit 1; fi
     exit 0
 }
 
@@ -260,7 +254,7 @@ if [ "$MODE" = run ]; then
     echo "== $(date '+%F %H:%M') attempt $attempt"
 elif [ "$MODE" = dry-run ]; then
     trap dry_run_end EXIT
-    echo "== $(date '+%F %H:%M') attempt $attempt (dry run: readiness checks only, no step runs)"
+    echo "== $(date '+%F %H:%M') attempt $attempt (dry run)"
 else
     trap progress_end EXIT
     if [ -n "$RUN_PID" ]; then

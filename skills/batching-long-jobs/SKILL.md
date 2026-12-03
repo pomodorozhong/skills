@@ -53,7 +53,7 @@ Left out: the full benchmark (about 4 hours, doesn't fit the window).
 
 ## 4. Check it
 
-- `bash -n run.sh`, then `./run.sh --dry-run`. It exits 0 only if every step is ready. It prints what a run would, with each step's command in place of its output: read the commands, output folders and expected times against the plan, since the paths are the real ones the run will use.
+- `bash -n run.sh`, then `./run.sh --dry-run`. It exits 0 only if every step is ready. It prints the lines a run would print: check the order, output folders and expected times against the plan.
 - Test any logic of your own (combining reports, parsing output) on made-up input in a scratch folder, not on the real outputs.
 - Never start a long run to test it.
 

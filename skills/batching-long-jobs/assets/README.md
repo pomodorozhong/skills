@@ -24,7 +24,7 @@ Left out, and why: <jobs considered but not in this run: not ready, too long for
 ./run.sh
 ```
 
-`--dry-run` prints what a run would, with each step's command in place of its output and the times it expects, but runs only the readiness checks; it exits 1 if a step isn't ready. `./run.sh --progress` shows, while the run is going or after, which steps are done, which one is running and the expected end. The steps were chosen to fit <the time away>, but the run keeps going until every step is done. Ctrl-C stops it; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
+`--dry-run` prints the lines a run would print, at the times it expects, and runs only the readiness checks; it exits 1 if a step isn't ready. `./run.sh --progress` shows, while the run is going or after, which steps are done, which one is running and the expected end. The steps were chosen to fit <the time away>, but the run keeps going until every step is done. Ctrl-C stops it; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
 
 Needs: <checkouts with their branch and commit, environments, models and data, and what must not run at the same time>.
 
