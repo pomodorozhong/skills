@@ -24,7 +24,7 @@ Left out, and why: <jobs considered but not in this run: not ready, too long for
 ./run.sh
 ```
 
-`--dry-run` runs only the readiness checks and prints the plan with expected end times. The steps were chosen to fit <the time away>, but the run keeps going until every step is done. Ctrl-C stops it; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
+`--dry-run` runs only the readiness checks and prints, for each step, its command, output folder, readiness and expected times; it exits 1 if a step isn't ready. `./run.sh --progress` shows, while the run is going or after, which steps are done, which one is running and the expected end. The steps were chosen to fit <the time away>, but the run keeps going until every step is done. Ctrl-C stops it; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
 
 Needs: <checkouts with their branch and commit, environments, models and data, and what must not run at the same time>.
 
@@ -32,7 +32,7 @@ Needs: <checkouts with their branch and commit, environments, models and data, a
 
 - `run.sh`: the steps.
 - `run.log`: everything printed, across attempts.
-- `report.txt`: the last report, with how long each step took and when it ended, and the same for the whole run. `steps.tsv` and `attempts.tsv` keep every attempt; `./run.sh --progress` prints the report without running anything.
+- `report.txt`: the last report, with how long each step took and when it ended, and the same for the whole run. `steps.tsv` and `attempts.tsv` keep every attempt.
 - `out/<step>/`: outputs new to this run. <Steps that write into a project's own output folder instead, and why it stays there.>
 
 ## Results

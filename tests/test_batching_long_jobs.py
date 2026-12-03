@@ -71,7 +71,8 @@ class RunTemplateTests(unittest.TestCase):
         self.assertIn('First: finished in an earlier attempt', result.stdout)
         self.assertEqual(rows(self.folder)[-1], ('2', 'Second', 'ok'))
         self.assertIn('Second (try 2)', (self.folder / 'report.txt').read_text())
-        self.assertIn('2 attempt(s)', self.run_script('--progress').stdout)
+        self.assertIn('2 attempt(s)', (self.folder / 'report.txt').read_text())
+        self.assertIn('All steps done', self.run_script('--progress').stdout)
 
     def test_readiness_checks_run_at_the_steps_turn(self):
         make_run(self.folder, '\n'.join([
@@ -90,14 +91,53 @@ class RunTemplateTests(unittest.TestCase):
         self.assertTrue((self.folder / 'out/use').is_dir())
         self.assertIn(str(self.folder / 'out/build') + ' (not created)', (self.folder / 'report.txt').read_text())
 
-    def test_check_prints_the_plan_and_runs_nothing(self):
-        shutil.copy(TEMPLATE, self.folder / 'run.sh')
-        plan = self.run_script('--dry-run').stdout
-        self.assertIn('Train the small model', plan)
-        self.assertIn('Score every input', plan)
+    def test_dry_run_shows_each_step_and_runs_nothing(self):
+        make_run(self.folder, '\n'.join([
+            'ready "Later" ok "First"',
+            'step "First" out/first 5 whole sh -c \'touch "$STEP_OUT/x"\'',
+            'step "Later" out/later 5 checkpoints true',
+            '',
+        ]))
+        result = self.run_script('--dry-run')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('command: sh -c \'touch "$STEP_OUT/x"\'', result.stdout)
+        self.assertIn('output:  ' + str(self.folder / 'out/first') + ' (new)', result.stdout)
+        self.assertIn('ready:   ok First -> ok', result.stdout)  # First would run before it
         self.assertFalse((self.folder / 'steps.tsv').exists())
         self.assertFalse((self.folder / 'out').exists())
+        # A step that isn't ready makes the dry run fail, so an agent can rely on the exit code.
+        make_run(self.folder, 'ready "Blocked" test -d "$RUN_DIR/missing"\nstep "Blocked" out/b 1 whole true\n')
+        result = self.run_script('--dry-run')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('NOT READY', result.stdout)
         self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time limit: the run goes until it's done
+
+    def test_progress_shows_the_running_step_and_a_second_run_refuses(self):
+        make_run(self.folder, '\n'.join([
+            'step "Quick" out/quick 1 whole true',
+            'step "Slow" out/slow 1 checkpoints sleep 30',
+            'step "Last" out/last 1 whole true',
+            '',
+        ]))
+        process = subprocess.Popen([str(self.folder / 'run.sh')], cwd=self.folder,
+                                   env=dict(os.environ, PATH='/usr/bin:/bin'),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        time.sleep(3)
+        progress = self.run_script('--progress').stdout
+        self.assertRegex(progress, r'done +Quick')
+        self.assertRegex(progress, r'running +Slow')
+        self.assertRegex(progress, r'to do +Last')
+        self.assertIn('Expected end', progress)
+        second = self.run_script()
+        self.assertEqual(second.returncode, 1)
+        self.assertIn('Already running', second.stderr)
+        process.send_signal(signal.SIGINT)
+        process.wait(timeout=20)
+        progress = self.run_script('--progress').stdout
+        self.assertIn('not running', progress)
+        self.assertIn('last try: stopped by you; resumes', progress)
+        self.assertFalse((self.folder / 'running').exists())
 
     def test_ctrl_c_stops_the_step_and_the_rest(self):
         make_run(self.folder, '\n'.join([

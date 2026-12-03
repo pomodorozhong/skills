@@ -5,8 +5,9 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --dry-run       run only the readiness checks and print the plan with expected end times
-#   ./run.sh --progress      print the report so far, run nothing
+#   ./run.sh --dry-run       print each step's command, output folder, readiness and expected times; run no step
+#                            (exit 0 if every step would run or is done, 1 if any step isn't ready)
+#   ./run.sh --progress      print each step as done, running or to do, and the expected end; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
 #
 # The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
@@ -20,6 +21,8 @@
 #   steps.tsv     one line per step outcome: attempt, step, status, seconds, start, end (epoch), output folder
 #   attempts.tsv  one line per attempt: attempt, start, end (epoch)
 #   report.txt    the last report printed
+# While a run is going, `running` holds its process and attempt and `current` the step it is on; --progress
+# reads them, and a second ./run.sh refuses to start.
 set -u
 
 export RUN_DIR=$(cd "$(dirname "$0")" && pwd)  # steps can read it too
@@ -43,6 +46,7 @@ attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)
 run_start=$( [ -f attempts.tsv ] && head -1 attempts.tsv | cut -f2 || echo "$attempt_start")
 READY_NAMES=() READY_CHECKS=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
+STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0
 
 duration() {  # 12360 -> 3h26m, 125 -> 2m05s, 9 -> 9s
     local s=$1
@@ -67,18 +71,119 @@ ok() {  # ok STEP: the step finished in this or an earlier attempt (in --dry-run
 ready() {  # ready STEP CHECK...: run STEP only if CHECK succeeds when its turn comes; quick checks that change nothing
     local name=$1; shift
     READY_NAMES+=("$name")
-    READY_CHECKS+=("$(printf '%q ' "$@")")
+    READY_CHECKS+=("$(quote "$@")")
 }
 
-is_ready() {  # is_ready STEP: every check registered for STEP succeeds now
-    local i=0
+is_ready() {  # is_ready STEP [verbose]: every check registered for STEP succeeds now; verbose prints each result
+    local i=0 failed=0
     while [ $i -lt ${#READY_NAMES[@]} ]; do
-        if [ "${READY_NAMES[$i]}" = "$1" ] && ! eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
-            echo "-- $1: not ready (${READY_CHECKS[$i]% })"
-            return 1
+        if [ "${READY_NAMES[$i]}" = "$1" ]; then
+            if eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
+                [ -n "${2:-}" ] && echo "   ready:   ${READY_CHECKS[$i]} -> ok"
+            elif [ -n "${2:-}" ]; then
+                echo "   ready:   ${READY_CHECKS[$i]} -> NOT READY"; failed=1
+            else
+                echo "-- $1: not ready (${READY_CHECKS[$i]})"; return 1
+            fi
         fi
         i=$((i + 1))
     done
+    return $failed
+}
+
+quote() {  # print the arguments as a command to copy: plain words as they are, the rest in single quotes
+    local arg out=""
+    for arg in "$@"; do
+        case $arg in
+            "" | *[!A-Za-z0-9_./:=@%+,-]*) arg="'$(printf '%s' "$arg" | sed "s/'/'\\\\''/g")'" ;;
+        esac
+        out="$out $arg"
+    done
+    printf '%s' "${out# }"
+}
+
+last_row() {  # last_row STEP: the step's latest line in steps.tsv
+    [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n { row = $0 } END { if (row != "") print row }' steps.tsv
+}
+
+dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...
+    local name=$1 output=$2 minutes=$3 kind=$4 end entries; shift 4
+    echo "$STEP_NO. $name"
+    if ok "$name"; then echo "   done in an earlier attempt; the run skips it"; return 0; fi
+    if ! is_ready "$name" verbose; then
+        echo "   not ready: the run would skip it"
+        NOT_READY=$((NOT_READY + 1))
+        return 1
+    fi
+    end=$((virtual_now + minutes * 60))
+    echo "   kind:    $kind, about $minutes min, $(clock "$virtual_now") -> $(clock "$end")"
+    case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
+    if [ -d "$output" ]; then
+        entries=$(ls -A "$output" | wc -l | tr -d ' ')
+        echo "   output:  $(cd "$output" && pwd) (exists, $entries entries)"
+    else
+        echo "   output:  $output (new)"
+    fi
+    echo "   command: $(quote "$@")"
+    echo "   env:     STEP_OUT=$output RUN_DIR=$RUN_DIR (the command runs from RUN_DIR)"
+    virtual_now=$end WOULD_RUN="$WOULD_RUN$name|"
+}
+
+progress_step() {  # progress_step NAME MINUTES KIND
+    local name=$1 minutes=$2 kind=$3 row a n status secs begun end now=$(date +%s)
+    if [ -n "$RUN_PID" ] && [ "$name" = "$CUR_NAME" ]; then
+        end=$((CUR_BEGUN + minutes * 60))
+        if [ "$now" -gt "$end" ]; then
+            printf "  %-8s %-30s %-11s for %s, over its %s min estimate\n" running "$name" "$kind" \
+                "$(duration $((now - CUR_BEGUN)))" "$minutes"
+            end=$now
+        else
+            printf "  %-8s %-30s %-11s for %s of about %s min, expected end %s\n" running "$name" "$kind" \
+                "$(duration $((now - CUR_BEGUN)))" "$minutes" "$(clock "$end")"
+        fi
+        virtual_now=$end CUR_NAME="" TO_DO=$((TO_DO + 1))
+        return 0
+    fi
+    if ok "$name"; then
+        row=$(awk -F'\t' -v n="$name" '$2 == n && $3 == "ok" { row = $0 } END { print row }' steps.tsv)
+        IFS=$'\t' read -r a n status secs begun end _ <<< "$row"
+        printf "  %-8s %-30s %-11s took %s, ended %s\n" done "$name" "$kind" "$(duration "$secs")" "$(clock "$end")"
+        return 0
+    fi
+    TO_DO=$((TO_DO + 1))
+    row=$(last_row "$name")
+    status=""
+    [ -n "$row" ] && status=$(printf '%s' "$row" | cut -f3)
+    if [ -n "$RUN_PID" ] && [ -z "$CUR_NAME" ]; then
+        end=$((virtual_now + minutes * 60))
+        printf "  %-8s %-30s %-11s about %s min, %s -> %s%s\n" "to do" "$name" "$kind" "$minutes" \
+            "$(clock "$virtual_now")" "$(clock "$end")" "${status:+ (last try: $status)}"
+        virtual_now=$end
+    else
+        printf "  %-8s %-30s %-11s about %s min%s\n" "to do" "$name" "$kind" "$minutes" "${status:+ (last try: $status)}"
+    fi
+}
+
+progress_end() {
+    echo
+    if [ -n "$RUN_PID" ]; then
+        if [ "$TO_DO" -gt 0 ]; then echo "Expected end: $(clock "$virtual_now")."; fi
+    elif [ "$TO_DO" -gt 0 ]; then
+        echo "Not running. $TO_DO step(s) to do; ./run.sh resumes."
+    else
+        echo "All steps done."
+    fi
+    echo "Log: $RUN_DIR/run.log"
+}
+
+dry_run_end() {
+    echo
+    if [ "$NOT_READY" -gt 0 ]; then
+        echo "$NOT_READY step(s) not ready. Expected end: $(clock "$virtual_now")."
+        exit 1
+    fi
+    echo "Every step is ready. Expected end: $(clock "$virtual_now")."
+    exit 0
 }
 
 stop_step() {  # stop the running step and everything it started
@@ -89,18 +194,13 @@ stop_step() {  # stop the running step and everything it started
 step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND sees STEP_OUT, its output folder)
     local name=$1 output=$2 minutes=$3 kind=$4 now begun status label=""; shift 4
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
+    STEP_NO=$((STEP_NO + 1))
+    [ "$MODE" = dry-run ] && { dry_run_step "$name" "$output" "$minutes" "$kind" "$@"; return; }
+    [ "$MODE" = progress ] && { progress_step "$name" "$minutes" "$kind"; return; }
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
     now=$(date +%s)
-    [ "$MODE" = dry-run ] && now=$virtual_now
     if [ "$STOPPING" = 1 ]; then label="not started (run stopped)"
     elif ! is_ready "$name"; then label="skipped (not ready)"
-    fi
-    if [ "$MODE" = dry-run ]; then
-        if [ -n "$label" ]; then printf "  %-30s %s\n" "$name" "$label"; return 1; fi
-        local end=$((now + minutes * 60))
-        printf "  %-30s %-11s %6s min  %s -> %s\n" "$name" "$kind" "$minutes" "$(clock "$now")" "$(clock "$end")"
-        virtual_now=$end WOULD_RUN="$WOULD_RUN$name|"
-        return 0
     fi
     case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
     if [ -n "$label" ]; then  # a step that doesn't start gets no output folder, so nothing looks half done
@@ -111,6 +211,7 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     mkdir -p "$output" && output=$(cd "$output" && pwd)
     echo "== $(date +%H:%M) $name ($kind, about $minutes min) -> $output"
     begun=$(date +%s)
+    printf "%s\t%s\n" "$name" "$begun" > current
     STEP_OUT=$output "$@" &
     CURRENT=$!
     while kill -0 "$CURRENT" 2>/dev/null; do
@@ -120,6 +221,7 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     wait "$CURRENT" 2>/dev/null
     status=$?
     CURRENT=""
+    rm -f current
     if [ -z "$label" ]; then
         if [ $status -eq 0 ]; then label=ok; else label="failed ($status)"; fi
     fi
@@ -153,16 +255,36 @@ report() {  # print the report (and keep it in report.txt); in a run, first reco
     } | if [ "$MODE" = run ]; then tee report.txt; else cat; fi
 }
 
-if [ "$MODE" = progress ]; then report; exit 0; fi
+if [ -f running ]; then  # a run is going if its process is still alive
+    read -r RUN_PID run_attempt run_since < running
+    kill -0 "$RUN_PID" 2> /dev/null || RUN_PID=""
+fi
 if [ "$MODE" = run ]; then
+    if [ -n "$RUN_PID" ]; then
+        echo "Already running since $(clock "$run_since") (process $RUN_PID). ./run.sh --progress shows how far it got." >&2
+        exit 1
+    fi
+    printf "%s\t%s\t%s\n" $$ "$attempt" "$attempt_start" > running
+    rm -f current
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started
     trap 'STOPPING=1; stop_step' INT TERM
-    trap 'report; command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"Run finished\"" 2> /dev/null' EXIT
+    trap 'rm -f running current; report; command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"Run finished\"" 2> /dev/null' EXIT
     command -v caffeinate > /dev/null && { caffeinate -i -w $$ & }  # keep the Mac awake while this runs
     echo "== $(date '+%F %H:%M') attempt $attempt"
+elif [ "$MODE" = dry-run ]; then
+    trap dry_run_end EXIT
+    echo "Dry run at $(date +%H:%M): the readiness checks run, no step does."
+    echo
 else
-    echo "Plan from $(date +%H:%M):"
+    trap progress_end EXIT
+    if [ -n "$RUN_PID" ]; then
+        [ -f current ] && IFS=$'\t' read -r CUR_NAME CUR_BEGUN < current
+        virtual_now=$(date +%s)
+        echo "$(basename "$RUN_DIR") at $(date +%H:%M): running since $(clock "$run_since") (attempt $run_attempt)"
+    else
+        echo "$(basename "$RUN_DIR") at $(date +%H:%M): not running"
+    fi
 fi
 
 # ---- steps: readiness checks first, then the steps in order; whole steps first, checkpointed steps last
