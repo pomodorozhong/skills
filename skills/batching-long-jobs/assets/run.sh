@@ -267,8 +267,10 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     status=$?
     CURRENT=""
     rm -f current
-    if [ -z "$label" ]; then
-        if [ $status -eq 0 ]; then label=ok; else label="failed ($status)"; fi
+    if [ -z "$label" ]; then  # the Ctrl-C trap may have stopped the step before the loop saw STOPPING
+        if [ $status -eq 0 ]; then label=ok
+        elif [ "$STOPPING" = 1 ]; then label="stopped by you"
+        else label="failed ($status)"; fi
     fi
     [ "$label" != ok ] && [ "$label" != "failed ($status)" ] && [ "$kind" = checkpoints ] && label="$label; resumes"
     now=$(date +%s)
