@@ -5,7 +5,7 @@
 # output folder it names: out/<step>/ for outputs new to this run, or a project's own output folder it adds to.
 #
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
-#   ./run.sh --dry-run       print each step's command, output folder, readiness and expected times; run no step
+#   ./run.sh --dry-run       print what a run would, with each step's command in place of its output; run no step
 #                            (exit 0 if every step would run or is done, 1 if any step isn't ready)
 #   ./run.sh --progress      print each step as done, running or to do, and the expected end; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
@@ -74,21 +74,15 @@ ready() {  # ready STEP CHECK...: run STEP only if CHECK succeeds when its turn 
     READY_CHECKS+=("$(quote "$@")")
 }
 
-is_ready() {  # is_ready STEP [verbose]: every check registered for STEP succeeds now; verbose prints each result
-    local i=0 failed=0
+is_ready() {  # is_ready STEP: every check registered for STEP succeeds now
+    local i=0
     while [ $i -lt ${#READY_NAMES[@]} ]; do
-        if [ "${READY_NAMES[$i]}" = "$1" ]; then
-            if eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
-                [ -n "${2:-}" ] && echo "   ready:   ${READY_CHECKS[$i]} -> ok"
-            elif [ -n "${2:-}" ]; then
-                echo "   ready:   ${READY_CHECKS[$i]} -> NOT READY"; failed=1
-            else
-                echo "-- $1: not ready (${READY_CHECKS[$i]})"; return 1
-            fi
+        if [ "${READY_NAMES[$i]}" = "$1" ] && ! eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
+            echo "-- $1: not ready (${READY_CHECKS[$i]})"
+            return 1
         fi
         i=$((i + 1))
     done
-    return $failed
 }
 
 quote() {  # print the arguments as a command to copy: plain words as they are, the rest in single quotes
@@ -106,27 +100,19 @@ last_row() {  # last_row STEP: the step's latest line in steps.tsv
     [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n { row = $0 } END { if (row != "") print row }' steps.tsv
 }
 
-dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...
-    local name=$1 output=$2 minutes=$3 kind=$4 end entries; shift 4
-    echo "$STEP_NO. $name"
-    if ok "$name"; then echo "   done in an earlier attempt; the run skips it"; return 0; fi
-    if ! is_ready "$name" verbose; then
-        echo "   not ready: the run would skip it"
+dry_run_step() {  # dry_run_step NAME OUTPUT MINUTES KIND COMMAND...: the lines a run would print, without running
+    local name=$1 output=$2 minutes=$3 kind=$4 state="new"; shift 4
+    if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
+    if ! is_ready "$name"; then
+        echo "-- $(clock "$virtual_now") $name: skipped (not ready)"
         NOT_READY=$((NOT_READY + 1))
         return 1
     fi
-    end=$((virtual_now + minutes * 60))
-    echo "   kind:    $kind, about $minutes min, $(clock "$virtual_now") -> $(clock "$end")"
     case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
-    if [ -d "$output" ]; then
-        entries=$(ls -A "$output" | wc -l | tr -d ' ')
-        echo "   output:  $(cd "$output" && pwd) (exists, $entries entries)"
-    else
-        echo "   output:  $output (new)"
-    fi
-    echo "   command: $(quote "$@")"
-    echo "   env:     STEP_OUT=$output RUN_DIR=$RUN_DIR (the command runs from RUN_DIR)"
-    virtual_now=$end WOULD_RUN="$WOULD_RUN$name|"
+    [ -d "$output" ] && output=$(cd "$output" && pwd) && state="has $(ls -A "$output" | wc -l | tr -d ' ') entries"
+    echo "== $(clock "$virtual_now") $name ($kind, about $minutes min) -> $output ($state)"
+    echo "   \$ $(quote "$@")"
+    virtual_now=$((virtual_now + minutes * 60)) WOULD_RUN="$WOULD_RUN$name|"
 }
 
 progress_step() {  # progress_step NAME MINUTES KIND
@@ -179,10 +165,10 @@ progress_end() {
 dry_run_end() {
     echo
     if [ "$NOT_READY" -gt 0 ]; then
-        echo "$NOT_READY step(s) not ready. Expected end: $(clock "$virtual_now")."
+        echo "Dry run, nothing ran: $NOT_READY step(s) not ready. Expected end: $(clock "$virtual_now")."
         exit 1
     fi
-    echo "Every step is ready. Expected end: $(clock "$virtual_now")."
+    echo "Dry run, nothing ran: every step is ready. Expected end: $(clock "$virtual_now")."
     exit 0
 }
 
@@ -274,8 +260,7 @@ if [ "$MODE" = run ]; then
     echo "== $(date '+%F %H:%M') attempt $attempt"
 elif [ "$MODE" = dry-run ]; then
     trap dry_run_end EXIT
-    echo "Dry run at $(date +%H:%M): the readiness checks run, no step does."
-    echo
+    echo "== $(date '+%F %H:%M') attempt $attempt (dry run: readiness checks only, no step runs)"
 else
     trap progress_end EXIT
     if [ -n "$RUN_PID" ]; then

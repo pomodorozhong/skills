@@ -100,16 +100,17 @@ class RunTemplateTests(unittest.TestCase):
         ]))
         result = self.run_script('--dry-run')
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertIn('command: sh -c \'touch "$STEP_OUT/x"\'', result.stdout)
-        self.assertIn('output:  ' + str(self.folder / 'out/first') + ' (new)', result.stdout)
-        self.assertIn('ready:   ok First -> ok', result.stdout)  # First would run before it
+        # The same lines a run prints, with each step's command in place of its output.
+        self.assertIn('First (whole, about 5 min) -> ' + str(self.folder / 'out/first') + ' (new)', result.stdout)
+        self.assertIn('   $ sh -c \'touch "$STEP_OUT/x"\'', result.stdout)
+        self.assertIn('Later (checkpoints', result.stdout)  # ready, since First would run before it
         self.assertFalse((self.folder / 'steps.tsv').exists())
         self.assertFalse((self.folder / 'out').exists())
         # A step that isn't ready makes the dry run fail, so an agent can rely on the exit code.
         make_run(self.folder, 'ready "Blocked" test -d "$RUN_DIR/missing"\nstep "Blocked" out/b 1 whole true\n')
         result = self.run_script('--dry-run')
         self.assertEqual(result.returncode, 1)
-        self.assertIn('NOT READY', result.stdout)
+        self.assertIn('Blocked: skipped (not ready)', result.stdout)
         self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time limit: the run goes until it's done
 
     def test_progress_shows_the_running_step_and_a_second_run_refuses(self):
