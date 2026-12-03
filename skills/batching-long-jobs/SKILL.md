@@ -25,7 +25,7 @@ Ask about anything you can't find. Don't guess a command.
 ## 2. Fit the window and get approval
 
 - Order the jobs: `whole` steps first, by priority; `checkpoints` steps last, the most often saved at the very end. If the user is back early, or the estimates are off, stopping then loses only the progress since a checkpoint.
-- Keep about 15% of the window free. A `whole` step that doesn't fit stays out; the last `checkpoints` step may run past the planned end, since the end of the window stops it.
+- Keep about 15% of the window free. A `whole` step that doesn't fit stays out; the last `checkpoints` step may run past the end of the window. Nothing stops the run when the window ends: the user stops it when they're back, or lets it finish.
 - Show the plan before writing anything: a table of the steps in order, with kind, estimate and expected end time; what stopping during each step would lose; and the jobs left out, with the reason. Wait for the user's approval or edits.
 
 For example, for a 3-hour window starting at 13:20:
@@ -40,7 +40,7 @@ Left out: the full benchmark (about 4 hours, doesn't fit the window).
 ## 3. Write the run folder
 
 1. Create `<runs folder>/<YYYY-MM-DD-HHMM>-<slug>/`, outside every Git repository. Use the folder the user or the calling skill names; otherwise `~/runs/`.
-2. Copy [assets/run.sh](assets/run.sh) and [assets/README.md](assets/README.md) into it, keep `run.sh` executable, set `MINUTES_AWAY` at its top to the whole window (the time the user is away, not the window minus the slack), and replace the template's example steps with one `ready` line per check and one `step` line per job:
+2. Copy [assets/run.sh](assets/run.sh) and [assets/README.md](assets/README.md) into it, keep `run.sh` executable, and replace the template's example steps with one `ready` line per check and one `step` line per job:
 
    ```bash
    ready "Score every input" test -d ~/data/inputs
@@ -65,10 +65,10 @@ Give the run folder's path and the start command in their own code blocks:
 <run folder>/run.sh
 ```
 
-Start it yourself only if the user asked you to, and then in the background. Say that it stops by itself `MINUTES_AWAY` minutes after it starts, that Ctrl-C stops it sooner and running it again resumes it, and that `./run.sh --status` shows progress.
+Start it yourself only if the user asked you to, and then in the background. Say when it should end, that it keeps going until every step is done, that Ctrl-C stops it and running it again resumes it, and that `./run.sh --status` shows progress.
 
 Then write the run folder's path where the user or the calling skill keeps notes for later (a handoff note, an issue, a task), so whoever does step 6, maybe in another session, can find it.
 
 ## 6. When the user is back
 
-Read `report.txt` (or `./run.sh --status`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, set `MINUTES_AWAY` to the user's next time away, check with `./run.sh --check`, and give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
+Read `report.txt` (or `./run.sh --status`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.

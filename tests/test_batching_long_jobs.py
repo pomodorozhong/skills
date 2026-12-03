@@ -39,10 +39,8 @@ class RunTemplateTests(unittest.TestCase):
         self.folder = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.folder)
 
-    def run_script(self, *args, deadline=None):
+    def run_script(self, *args):
         env = dict(os.environ, PATH='/usr/bin:/bin')  # no caffeinate or osascript from the test
-        if deadline is not None:
-            env['RUN_DEADLINE'] = str(int(time.time()) + deadline)
         return subprocess.run([str(self.folder / 'run.sh'), *args], cwd=self.folder, env=env,
                               capture_output=True, text=True, timeout=60)
 
@@ -92,31 +90,14 @@ class RunTemplateTests(unittest.TestCase):
         self.assertTrue((self.folder / 'out/use').is_dir())
         self.assertIn(str(self.folder / 'out/build') + ' (not created)', (self.folder / 'report.txt').read_text())
 
-    def test_deadline_skips_whole_steps_and_stops_checkpointed_ones(self):
-        make_run(self.folder, '\n'.join([
-            'step "Too long" out/long 5 whole true',
-            'step "Short" out/short 0 whole true',
-            'step "Resumable" out/resumable 60 checkpoints sleep 30',
-            '',
-        ]))
-        plan = self.run_script('--check', deadline=4).stdout
-        self.assertIn('Too long', plan)
-        self.assertIn('stopped at the deadline', plan)
-        self.assertFalse((self.folder / 'steps.tsv').exists())  # --check runs nothing
-        started = time.time()
-        self.run_script(deadline=4)
-        self.assertLess(time.time() - started, 20)
-        self.assertEqual([r[1:] for r in rows(self.folder)],
-                         [('Too long', 'skipped (no time)'), ('Short', 'ok'),
-                          ('Resumable', 'stopped at deadline; resumes')])
-
-    def test_the_deadline_is_set_in_the_script(self):
+    def test_check_prints_the_plan_and_runs_nothing(self):
         shutil.copy(TEMPLATE, self.folder / 'run.sh')
-        # The example's 120 minutes fit the 45-minute whole step, then stop the 90-minute checkpointed one.
         plan = self.run_script('--check').stdout
-        self.assertIn('stopped at the deadline', plan)
-        self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time options on the command line
+        self.assertIn('Train the small model', plan)
+        self.assertIn('Score every input', plan)
         self.assertFalse((self.folder / 'steps.tsv').exists())
+        self.assertFalse((self.folder / 'out').exists())
+        self.assertEqual(self.run_script('--for', '60').returncode, 2)  # no time limit: the run goes until it's done
 
     def test_ctrl_c_stops_the_step_and_the_rest(self):
         make_run(self.folder, '\n'.join([

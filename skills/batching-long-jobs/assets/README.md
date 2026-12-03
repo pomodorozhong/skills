@@ -24,7 +24,7 @@ Left out, and why: <jobs considered but not in this run: not ready, too long for
 ./run.sh
 ```
 
-`--check` runs only the readiness checks and prints the plan with expected end times. The run stops <MINUTES_AWAY> minutes after it starts (`MINUTES_AWAY` at the top of `run.sh`): it skips a whole step that wouldn't finish by then, and stops a checkpointed step at that time. Ctrl-C stops the run; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
+`--check` runs only the readiness checks and prints the plan with expected end times. The steps were chosen to fit <the time away>, but the run keeps going until every step is done. Ctrl-C stops it; running `./run.sh` again resumes it: steps that finished are skipped, and <how each checkpointed step skips its finished work>.
 
 Needs: <checkouts with their branch and commit, environments, models and data, and what must not run at the same time>.
 

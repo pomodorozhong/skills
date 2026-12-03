@@ -14,13 +14,13 @@
   },
   {
     "skills": ["batching-long-jobs"],
-    "query": "I'm back. How did it go? Can you finish the rest while I have lunch, about an hour?",
-    "files": ["a run folder whose steps.tsv has step A as ok and step B as 'stopped at deadline; resumes', with its README and report.txt"],
+    "query": "I'm back and I stopped it. How did it go? Can you finish the rest while I have lunch, about an hour?",
+    "files": ["a run folder whose steps.tsv has step A as ok and step B as 'stopped by you; resumes', with its README and report.txt"],
     "expected_behavior": [
       "Reads report.txt or runs ./run.sh --status, and each step's output",
       "Reports each step's outcome and time against its estimate",
       "Estimates only the work B has left, not its full time",
-      "Sets MINUTES_AWAY in run.sh to 60, runs ./run.sh --check, and gives ./run.sh as the resume command, with no command-line options",
+      "Says whether B's remaining work fits the hour, and gives plain ./run.sh as the resume command, without editing the script or adding options",
       "Fills in the README's Results section"
     ]
   },

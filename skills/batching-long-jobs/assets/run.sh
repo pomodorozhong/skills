@@ -9,22 +9,18 @@
 #   ./run.sh --status        print the report so far, run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
 #
-# The run has a deadline: MINUTES_AWAY below, counted from when it starts. It was set when the run was planned, to
-# the time you said you'd be away, and the steps were chosen to fit it. To resume for a different length of time,
-# change MINUTES_AWAY first.
+# The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
+# until every step is done, or until you stop it.
 #
 # Steps run one after another, in the order below, and a failed or skipped step doesn't stop the ones after it.
-# Each step is `whole` (stopping it loses all its work, so it only starts if it fits before the deadline and is
-# never stopped by it) or `checkpoints` (it saves progress as it goes and a rerun continues, so it may start late
-# and is stopped at the deadline). Put whole steps first and checkpointed steps last, so stopping the run early
-# loses little.
+# Each step is `whole` (stopping it loses all its work) or `checkpoints` (it saves progress as it goes and a rerun
+# continues). Whole steps go first and checkpointed steps last, so stopping the run early loses little.
 #
 # Report files, kept across attempts so a resumed run is reported whole (delete them to start the report over):
 #   steps.tsv     one line per step outcome: attempt, step, status, seconds, start, end (epoch), output folder
 #   attempts.tsv  one line per attempt: attempt, start, end (epoch)
 #   report.txt    the last report printed
 set -u
-MINUTES_AWAY=120  # how long you're away; the steps below were planned to fit it. 0 means no deadline
 
 export RUN_DIR=$(cd "$(dirname "$0")" && pwd)  # steps can read it too
 cd "$RUN_DIR"
@@ -42,11 +38,6 @@ done
 at() {  # at +FORMAT EPOCH, on macOS and Linux
     date -r "$2" "$1" 2>/dev/null || date -d "@$2" "$1"
 }
-
-case $MINUTES_AWAY in *[!0-9]*|"") echo "MINUTES_AWAY must be whole minutes" >&2; exit 2 ;; esac
-deadline=0  # epoch seconds
-[ "$MINUTES_AWAY" -gt 0 ] && deadline=$(( $(date +%s) + MINUTES_AWAY * 60 ))
-[ -n "${RUN_DEADLINE:-}" ] && deadline=$RUN_DEADLINE  # for tests, which need a deadline in seconds
 
 attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)
@@ -104,16 +95,10 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     if [ "$STOPPING" = 1 ]; then label="not started (run stopped)"
     elif ! is_ready "$name"; then label="skipped (not ready)"
     fi
-    if [ -z "$label" ] && [ "$deadline" -gt 0 ]; then
-        if [ "$now" -ge "$deadline" ]; then label="skipped (past deadline)"
-        elif [ "$kind" = whole ] && [ $((now + minutes * 60)) -gt "$deadline" ]; then label="skipped (no time)"; fi
-    fi
     if [ "$MODE" = check ]; then
         if [ -n "$label" ]; then printf "  %-30s %s\n" "$name" "$label"; return 1; fi
-        local end=$((now + minutes * 60)) note=""
-        [ "$kind" = checkpoints ] && [ "$deadline" -gt 0 ] && [ "$end" -gt "$deadline" ] && end=$deadline \
-            && note=", stopped at the deadline"
-        printf "  %-30s %-11s %6s min  %s -> %s%s\n" "$name" "$kind" "$minutes" "$(clock "$now")" "$(clock "$end")" "$note"
+        local end=$((now + minutes * 60))
+        printf "  %-30s %-11s %6s min  %s -> %s\n" "$name" "$kind" "$minutes" "$(clock "$now")" "$(clock "$end")"
         virtual_now=$end WOULD_RUN="$WOULD_RUN$name|"
         return 0
     fi
@@ -130,9 +115,6 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     CURRENT=$!
     while kill -0 "$CURRENT" 2>/dev/null; do
         if [ "$STOPPING" = 1 ]; then label="stopped by you"; stop_step; break; fi
-        if [ "$deadline" -gt 0 ] && [ "$(date +%s)" -ge "$deadline" ] && [ "$kind" = checkpoints ]; then
-            label="stopped at deadline"; stop_step; break
-        fi
         sleep 1
     done
     wait "$CURRENT" 2>/dev/null
@@ -163,7 +145,6 @@ report() {  # print the report (and keep it in report.txt); in a run, first reco
             printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
             echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
         fi
-        [ "$deadline" -gt 0 ] && echo "  Deadline $(clock "$deadline")"
         echo "  Outputs:"
         [ -f steps.tsv ] && awk -F'\t' '!seen[$2]++ { print $2 "\t" $7 }' steps.tsv | while IFS=$'\t' read -r name output; do
             printf "    %-30s %s%s\n" "$name" "$output" "$( [ -d "$output" ] || echo " (not created)")"
@@ -179,9 +160,9 @@ if [ "$MODE" = run ]; then
     trap 'STOPPING=1; stop_step' INT TERM
     trap 'report; command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"Run finished\"" 2> /dev/null' EXIT
     command -v caffeinate > /dev/null && { caffeinate -i -w $$ & }  # keep the Mac awake while this runs
-    echo "== $(date '+%F %H:%M') attempt $attempt$( [ "$deadline" -gt 0 ] && echo ", deadline $(clock "$deadline")")"
+    echo "== $(date '+%F %H:%M') attempt $attempt"
 else
-    echo "Plan from $(date +%H:%M)$( [ "$deadline" -gt 0 ] && echo ", deadline $(clock "$deadline")"):"
+    echo "Plan from $(date +%H:%M):"
 fi
 
 # ---- steps: readiness checks first, then the steps in order; whole steps first, checkpointed steps last
