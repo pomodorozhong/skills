@@ -1,0 +1,63 @@
+---
+name: batching-long-jobs
+description: Plan long jobs (model runs, benchmarks, builds, data processing) to run while the user is away from the computer, and write them as one disposable, resumable run folder that reports how long each step took. Use when the user will be away, on a break, or asleep for a while and wants jobs run meanwhile, asks to chain long runs back to back, or asks for an overnight or disposable run script. Not for scripts that belong in a project.
+---
+
+# Batch long jobs
+
+Turn a list of long jobs and a time window into one run folder the user can start before leaving, stop at any time, and resume. When the user is back, the run's report says what ran, how long each step took and where each output is.
+
+The run folder is disposable and lives outside every Git repository. It never commits, pushes, switches branches or edits a project's files: it only runs jobs and writes their outputs.
+
+## 1. Collect the jobs
+
+Take the jobs from the user, or from the skill that called this one. For each job, find:
+
+- **Command:** what to run, and in which folder.
+- **Output folder:** where it writes. A job that adds to a project's existing output folder writes there; anything else gets `out/<step>/` in the run folder.
+- **Kind:** `whole` if stopping it loses all its work, `checkpoints` if a rerun continues where it stopped, and how often it saves (for example "after each of 19 inputs, about every 6 minutes"). A job that skips finished work on a rerun is `checkpoints`.
+- **Readiness:** a quick check that changes nothing (the checkout is on the right branch, the environment exists, an input is there), and any job it must follow.
+- **Estimate:** minutes, from [estimating](references/estimating.md).
+- **What it competes for:** GPU, memory, a checkout. Steps run one at a time, so two jobs that compete never overlap.
+
+Ask about anything you can't find. Don't guess a command.
+
+## 2. Fit the window and get approval
+
+- Order the jobs: `whole` steps first, by priority; `checkpoints` steps last, the most often saved at the very end. If the user is back early, or the estimates are off, stopping then loses only the progress since a checkpoint.
+- Keep about 15% of the window free. A `whole` step that doesn't fit stays out; the last `checkpoints` step may run past the planned end, since the deadline stops it.
+- Show the plan before writing anything: a table of the steps in order, with kind, estimate and expected end time; what stopping during each step would lose; and the jobs left out, with the reason. Wait for the user's approval or edits.
+
+## 3. Write the run folder
+
+1. Create `<runs folder>/<YYYY-MM-DD-HHMM>-<slug>/`, outside every Git repository. Use the folder the user or the calling skill names; otherwise `~/runs/`.
+2. Copy [assets/run.sh](assets/run.sh) and [assets/README.md](assets/README.md) into it, keep `run.sh` executable, and replace the template's example steps with one `ready` line per check and one `step` line per job:
+
+   ```bash
+   ready "Score every input" test -d ~/data/inputs
+   step "Score every input" ~/project-runs/scores 90 checkpoints ~/project/.venv/bin/python ~/project/score.py --out "$STEP_OUT"
+   ```
+
+   A command sees its output folder as `STEP_OUT` and the run folder as `RUN_DIR`. Use absolute paths, because steps run from the run folder. `ready "B" ok "A"` makes B wait for A to finish.
+3. Fill in the README: why each step runs, the table from the plan, what the run needs, and where things are.
+4. If a job writes a time or memory report of its own, keep one per attempt and combine them; see [pitfalls](references/pitfalls.md).
+
+## 4. Check it
+
+- `bash -n run.sh`, then `./run.sh --check` with the planned deadline (`--for <minutes>`): the readiness checks pass and the expected end times match the plan.
+- Test any logic of your own (combining reports, parsing output) on made-up input in a scratch folder, not on the real outputs.
+- Never start a long run to test it.
+
+## 5. Hand it over
+
+Give the run folder's path and the start command in their own code blocks:
+
+```bash
+<run folder>/run.sh --for <minutes>
+```
+
+Start it yourself only if the user asked you to, and then in the background. Say that Ctrl-C stops it and running it again resumes it, and that `./run.sh --status` shows progress.
+
+## 6. When the user is back
+
+Read `report.txt` (or `./run.sh --status`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and the command that resumes it. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
