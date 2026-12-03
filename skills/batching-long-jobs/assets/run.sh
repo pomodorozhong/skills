@@ -7,7 +7,8 @@
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
 #   ./run.sh --dry-run       print the lines and report a run would print, at the times it expects; run no step
 #                            (exit 1 if a step isn't ready)
-#   ./run.sh --progress      print each step as done, running or to do, and the expected end; run nothing
+#   ./run.sh --progress      print each step as done, running or to do, and the expected end; for the running
+#                            step, its last output, its files and what stopping it now would lose; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
 #
 # The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
@@ -129,17 +130,51 @@ all_rows() {  # every step outcome: steps.tsv, plus in a dry run the lines it ex
     return 0
 }
 
-progress_step() {  # progress_step NAME MINUTES KIND
-    local name=$1 minutes=$2 kind=$3 row a n status secs begun end now=$(date +%s)
+mtime() {  # mtime FILE...: modification times in epoch seconds, on macOS and Linux
+    stat -f %m "$@" 2> /dev/null || stat -c %Y "$@" 2> /dev/null
+}
+
+files_in() {  # files_in FOLDER: how many files are under FOLDER, and the newest one's modification time
+    find "$1" -type f -exec sh -c 'stat -f %m "$@" 2> /dev/null || stat -c %Y "$@"' sh {} + 2> /dev/null \
+        | sort -n | awk '{ n++; t = $1 } END { print n + 0, t + 0 }'
+}
+
+last_output() {  # last_output STEP: the last line the step printed, from run.log
+    [ -f run.log ] && awk -v h=" $1 (" '
+        index($0, "== ") == 1 && index($0, h) { found = 1; line = ""; next }
+        found && $0 != "" { line = $0 }
+        END { print substr(line, 1, 100) }' run.log
+}
+
+progress_step() {  # progress_step NAME OUTPUT MINUTES KIND
+    local name=$1 output=$2 minutes=$3 kind=$4 row a n status secs begun end now=$(date +%s) took line count newest
+    case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
     if [ -n "$RUN_PID" ] && [ "$name" = "$CUR_NAME" ]; then
-        end=$((CUR_BEGUN + minutes * 60))
+        took=$((now - CUR_BEGUN)) end=$((CUR_BEGUN + minutes * 60))
         if [ "$now" -gt "$end" ]; then
-            printf "  %-8s %-30s %-11s for %s, over its %s min estimate\n" running "$name" "$kind" \
-                "$(duration $((now - CUR_BEGUN)))" "$minutes"
+            printf "  %-8s %-30s %-11s for %s, %s over its %s min estimate\n" running "$name" "$kind" \
+                "$(duration "$took")" "$(duration $((now - end)))" "$minutes"
             end=$now
         else
-            printf "  %-8s %-30s %-11s for %s of about %s min, expected end %s\n" running "$name" "$kind" \
-                "$(duration $((now - CUR_BEGUN)))" "$minutes" "$(clock "$end")"
+            printf "  %-8s %-30s %-11s for %s of about %s min, about %s left, expected end %s\n" running "$name" \
+                "$kind" "$(duration "$took")" "$minutes" "$(duration $((end - now)))" "$(clock "$end")"
+        fi
+        line=$(last_output "$name")
+        if [ -n "$line" ]; then
+            printf "  %-8s last output %s ago: %s\n" "" "$(duration $((now - $(mtime run.log))))" "$line"
+        else
+            printf "  %-8s no output yet\n" ""
+        fi
+        read -r count newest <<< "$(files_in "$output")"
+        if [ "$count" -gt 0 ]; then
+            printf "  %-8s %s file(s) in %s, newest written %s ago\n" "" "$count" "$output" "$(duration $((now - newest)))"
+        else
+            printf "  %-8s no files yet in %s\n" "" "$output"
+        fi
+        if [ "$kind" = whole ]; then
+            printf "  %-8s stopping now loses all %s of its work: ./run.sh starts it over\n" "" "$(duration "$took")"
+        else
+            printf "  %-8s stopping now loses only the work since its last save: ./run.sh continues from there\n" ""
         fi
         virtual_now=$end CUR_NAME="" TO_DO=$((TO_DO + 1))
         return 0
@@ -147,7 +182,8 @@ progress_step() {  # progress_step NAME MINUTES KIND
     if ok "$name"; then
         row=$(awk -F'\t' -v n="$name" '$2 == n && $3 == "ok" { row = $0 } END { print row }' steps.tsv)
         IFS=$'\t' read -r a n status secs begun end _ <<< "$row"
-        printf "  %-8s %-30s %-11s took %s, ended %s\n" done "$name" "$kind" "$(duration "$secs")" "$(clock "$end")"
+        printf "  %-8s %-30s %-11s took %s (estimate %s min), ended %s\n" done "$name" "$kind" "$(duration "$secs")" \
+            "$minutes" "$(clock "$end")"
         return 0
     fi
     TO_DO=$((TO_DO + 1))
@@ -167,7 +203,7 @@ progress_step() {  # progress_step NAME MINUTES KIND
 progress_end() {
     echo
     if [ -n "$RUN_PID" ]; then
-        if [ "$TO_DO" -gt 0 ]; then echo "Expected end: $(clock "$virtual_now")."; fi
+        if [ "$TO_DO" -gt 0 ]; then echo "Expected end: $(clock "$virtual_now"), in about $(duration $((virtual_now - $(date +%s))))."; fi
     elif [ "$TO_DO" -gt 0 ]; then
         echo "Not running. $TO_DO step(s) to do; ./run.sh resumes."
     else
@@ -192,7 +228,7 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
     STEP_NO=$((STEP_NO + 1))
     [ "$MODE" = dry-run ] && { dry_run_step "$name" "$output" "$minutes" "$kind" "$@"; return; }
-    [ "$MODE" = progress ] && { progress_step "$name" "$minutes" "$kind"; return; }
+    [ "$MODE" = progress ] && { progress_step "$name" "$output" "$minutes" "$kind"; return; }
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
     now=$(date +%s)
     if [ "$STOPPING" = 1 ]; then label="not started (run stopped)"

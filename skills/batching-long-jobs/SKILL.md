@@ -65,7 +65,7 @@ Give the run folder's path and the start command in their own code blocks:
 <run folder>/run.sh
 ```
 
-Start it yourself only if the user asked you to, and then in the background. Say when it should end, that it keeps going until every step is done, that Ctrl-C stops it and running it again resumes it, and that `./run.sh --progress` shows which steps are done, which one is running and for how long, and the expected end.
+Start it yourself only if the user asked you to, and then in the background. Say when it should end, that it keeps going until every step is done, that Ctrl-C stops it and running it again resumes it, and that `./run.sh --progress` shows which steps are done, which one is running with its last output and what stopping it now would lose, and the expected end.
 
 Then write the run folder's path where the user or the calling skill keeps notes for later (a handoff note, an issue, a task), so whoever does step 6, maybe in another session, can find it.
 

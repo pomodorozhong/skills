@@ -121,7 +121,7 @@ class RunTemplateTests(unittest.TestCase):
     def test_progress_shows_the_running_step_and_a_second_run_refuses(self):
         make_run(self.folder, '\n'.join([
             'step "Quick" out/quick 1 whole true',
-            'step "Slow" out/slow 1 checkpoints sleep 30',
+            'step "Slow" out/slow 1 checkpoints sh -c \'echo "half way"; touch "$STEP_OUT/part-1"; sleep 30\'',
             'step "Last" out/last 1 whole true',
             '',
         ]))
@@ -133,6 +133,10 @@ class RunTemplateTests(unittest.TestCase):
         progress = self.run_script('--progress').stdout
         self.assertRegex(progress, r'done +Quick')
         self.assertRegex(progress, r'running +Slow')
+        self.assertRegex(progress, r'done +Quick .*\(estimate 1 min\)')
+        self.assertIn(': half way', progress)  # the running step's last output
+        self.assertIn('1 file(s) in ' + str(self.folder / 'out/slow'), progress)
+        self.assertIn('stopping now loses only the work since its last save', progress)
         self.assertRegex(progress, r'to do +Last')
         self.assertIn('Expected end', progress)
         second = self.run_script()
