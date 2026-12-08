@@ -47,13 +47,13 @@ Left out: the full benchmark (about 4 hours, doesn't fit the window).
    step "Score every input" ~/project-runs/scores 90 checkpoints ~/project/.venv/bin/python ~/project/score.py --out "$STEP_OUT"
    ```
 
-   A command sees its output folder as `STEP_OUT` and the run folder as `RUN_DIR`. Use absolute paths, because steps run from the run folder. `ready "B" ok "A"` makes B wait for A to finish.
+   A command sees its output folder as `STEP_OUT` and the run folder as `RUN_DIR`. Use absolute paths, because steps run from the run folder. `ready "B" ok "A"` makes B wait for A to finish. When a check tests something an earlier step creates, moves or deletes, say so with `after`: `ready "B" after "A" test -d ~/out/a`. A dry run can't test such a check before A has run, so it reports it as checked later instead of testing it against the state before the run. Read every `ready` line and ask whether an earlier step changes what it tests.
 3. Fill in the README: why each step runs, the table from the plan, what the run needs, and where things are.
 4. If a job writes a time or memory report of its own, keep one per attempt and combine them; see [pitfalls](references/pitfalls.md).
 
 ## 4. Check it
 
-- `bash -n run.sh`, then `./run.sh --dry-run`. It exits 0 only if every step is ready. It prints the lines and the report a run would print: check the order, output folders and expected times against the plan.
+- `bash -n run.sh`, then `./run.sh --dry-run`. It exits 0 only if every step is ready. It prints the lines and the report a run would print: check the order, output folders and expected times against the plan, and that each check it reports as "checked only at its turn" will pass after the step it waits for.
 - Test any logic of your own (combining reports, parsing output) on made-up input in a scratch folder, not on the real outputs.
 - Never start a long run to test it.
 
@@ -71,4 +71,4 @@ Then write the run folder's path where the user or the calling skill keeps notes
 
 ## 6. When the user is back
 
-Run `./run.sh --progress` (or read `report.txt`) and each step's output. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
+Run `./run.sh --progress` (or read `report.txt`) and each step's output. Look first for skipped steps: one marked `skipped (ready at start, not now)`, listed under "CHECK run.sh" at the top of the report, was skipped by a likely mistake in `run.sh`, so fix its check and give `./run.sh` again to run it. Report each step's outcome and time against its estimate, and for a step that stopped, what is left and how long it needs. To resume it, give `./run.sh` again. Write the results where the user or the calling skill keeps them, and fill in the README's Results section.
