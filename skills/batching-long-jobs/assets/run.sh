@@ -73,8 +73,17 @@ ok() {  # ok STEP: the step finished in this or an earlier attempt (in --dry-run
 ready() {  # ready STEP [after EARLIER] CHECK...: run STEP only if CHECK succeeds when its turn comes; quick checks
     # that change nothing. `after EARLIER` says the check tests something step EARLIER changes, so a dry run can't
     # test it yet; `ok EARLIER` always counts as after EARLIER. A check without it is also run when the run starts.
-    local name=$1 after="" at_start=""; shift
-    if [ "$1" = after ]; then after=$2; shift 2; elif [ "$1" = ok ]; then after=$2; fi
+    local name=${1-} after="" at_start=""
+    local usage="ready $name: write ready STEP [after EARLIER] CHECK..., or ready STEP ok EARLIER"
+    [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+    shift
+    if [ "$1" = after ]; then
+        [ $# -ge 3 ] || { echo "$usage" >&2; exit 2; }
+        after=$2; shift 2
+    elif [ "$1" = ok ]; then
+        [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+        after=$2
+    fi
     READY_NAMES+=("$name")
     READY_CHECKS+=("$(quote "$@")")
     READY_AFTER+=("$after")
@@ -241,14 +250,20 @@ progress_end() {
 }
 
 dry_run_end() {  # print the report a run would end with, then exit 1 if a step isn't ready
+    [ $? = 2 ] && exit 2  # a `ready` or `step` line is written wrong; it said how
     report
     if [ "$NOT_READY" -gt 0 ]; then exit 1; fi
     exit 0
 }
 
+flagged_steps() {  # the steps whose newest result is a skip by a likely mistake in run.sh, one per line
+    all_rows | awk -F'\t' '$3 != "not started (run stopped)" { if (!($2 in row)) order[++n] = $2; row[$2] = $3 }
+        END { for (i = 1; i <= n; i++) if (row[order[i]] ~ /^skipped \(ready at start/) print order[i] }'
+}
+
 notify_end() {  # a Mac notification when the run ends, saying if a step was skipped by a likely mistake in run.sh
     local title="Run finished"
-    grep -q "ready at start" steps.tsv 2> /dev/null && title="Run finished, a step was skipped: check run.sh"
+    [ -n "$(flagged_steps)" ] && title="Run finished, a step was skipped: check run.sh"
     command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"$title\"" 2> /dev/null
     return 0
 }
@@ -326,23 +341,23 @@ report_text() {  # report_text newest|history: one line per step with its newest
     local view=$1 flagged a name status secs begun end output width=30
     echo
     echo "Run report: $(basename "$RUN_DIR")$( [ "$MODE" = dry-run ] && echo " (dry run: expected)")"
-    flagged=$(all_rows | awk -F'\t' '{ row[$2] = $3 } END { for (n in row) if (row[n] ~ /^skipped \(ready at start/) print n }')
+    flagged=$(flagged_steps)
     if [ -n "$flagged" ]; then
         echo "  CHECK run.sh: these steps were ready when the run started but not at their turn, so they were skipped."
         echo "  An earlier step likely changed what their check tests. Fix the check and run ./run.sh again:"
         printf '%s\n' "$flagged" | sed 's/^/    /'
     fi
-    printf "  %-*s %-32s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
+    printf "  %-*s %-34s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
     if [ "$view" = newest ]; then
         all_rows | awk -F'\t' '!($2 in row) { order[++n] = $2 } { row[$2] = $0 } END { for (i = 1; i <= n; i++) print row[order[i]] }'
     else
         all_rows
     fi | while IFS=$'\t' read -r a name status secs begun end output; do
         [ "$view" = history ] && [ "$attempts" -gt 1 ] && name="$name (try $a)"
-        printf "  %-*s %-32s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
+        printf "  %-*s %-34s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
     done
     if [ "$attempts" -gt 0 ]; then
-        printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
+        printf "  %-*s %-34s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
         echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
     fi
     echo "  Outputs:"
