@@ -47,7 +47,7 @@ at() {  # at +FORMAT EPOCH, on macOS and Linux
 attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)
 run_start=$( [ -f attempts.tsv ] && head -1 attempts.tsv | cut -f2 || echo "$attempt_start")
-READY_NAMES=() READY_CHECKS=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
+READY_NAMES=() READY_CHECKS=() READY_AFTER=() READY_AT_START=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
 STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0 DRY_ROWS=""
 
 duration() {  # 12360 -> 3h26m, 125 -> 2m05s, 9 -> 9s
@@ -70,18 +70,49 @@ ok() {  # ok STEP: the step finished in this or an earlier attempt (in --dry-run
     [ -f steps.tsv ] && awk -F'\t' -v n="$1" '$2 == n && $3 == "ok" { found = 1 } END { exit !found }' steps.tsv
 }
 
-ready() {  # ready STEP CHECK...: run STEP only if CHECK succeeds when its turn comes; quick checks that change nothing
-    local name=$1; shift
+ready() {  # ready STEP [after EARLIER] CHECK...: run STEP only if CHECK succeeds when its turn comes; quick checks
+    # that change nothing. `after EARLIER` says the check tests something step EARLIER changes, so a dry run can't
+    # test it yet; `ok EARLIER` always counts as after EARLIER. A check without it is also run when the run starts.
+    local name=${1-} after="" at_start=""
+    local usage="ready $name: write ready STEP [after EARLIER] CHECK..., or ready STEP ok EARLIER"
+    [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+    shift
+    if [ "$1" = after ]; then
+        [ $# -ge 3 ] || { echo "$usage" >&2; exit 2; }
+        after=$2; shift 2
+    elif [ "$1" = ok ]; then
+        [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
+        after=$2
+    fi
     READY_NAMES+=("$name")
     READY_CHECKS+=("$(quote "$@")")
+    READY_AFTER+=("$after")
+    if [ "$MODE" = run ] && [ -z "$after" ]; then
+        if "$@" > /dev/null 2>&1; then at_start=yes; else at_start=no; fi
+    fi
+    READY_AT_START+=("$at_start")
 }
 
 is_ready() {  # is_ready STEP: every check registered for STEP succeeds now
-    local i=0
+    # Sets NOT_READY_WHY: "bug" when a check that passed as the run started fails now. Nothing declared that an
+    # earlier step changes what it tests, so the script is likely wrong (as when a step moves away what a later
+    # step's check looks for); the step is still skipped, so the steps after it run, but the report flags it.
+    local i=0 after
+    NOT_READY_WHY=""
     while [ $i -lt ${#READY_NAMES[@]} ]; do
-        if [ "${READY_NAMES[$i]}" = "$1" ] && ! eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
-            echo "-- $1: not ready (${READY_CHECKS[$i]})"
-            return 1
+        if [ "${READY_NAMES[$i]}" = "$1" ]; then
+            after=${READY_AFTER[$i]}
+            if [ "$MODE" = dry-run ] && [ -n "$after" ] && case $WOULD_RUN in *"|$after|"*) true ;; *) false ;; esac; then
+                echo "-- $1: checked only at its turn, after \"$after\" runs (${READY_CHECKS[$i]})"
+            elif ! eval "${READY_CHECKS[$i]}" > /dev/null 2>&1; then
+                echo "-- $1: not ready (${READY_CHECKS[$i]})"
+                if [ "${READY_AT_START[$i]}" = yes ]; then
+                    NOT_READY_WHY=bug
+                    echo "-- $1: this check passed when the run started, and no step was declared to change it" \
+                        "(ready \"$1\" after ...): likely a mistake in run.sh"
+                fi
+                return 1
+            fi
         fi
         i=$((i + 1))
     done
@@ -219,9 +250,22 @@ progress_end() {
 }
 
 dry_run_end() {  # print the report a run would end with, then exit 1 if a step isn't ready
+    [ $? = 2 ] && exit 2  # a `ready` or `step` line is written wrong; it said how
     report
     if [ "$NOT_READY" -gt 0 ]; then exit 1; fi
     exit 0
+}
+
+flagged_steps() {  # the steps whose newest result is a skip by a likely mistake in run.sh, one per line
+    all_rows | awk -F'\t' '$3 != "not started (run stopped)" { if (!($2 in row)) order[++n] = $2; row[$2] = $3 }
+        END { for (i = 1; i <= n; i++) if (row[order[i]] ~ /^skipped \(ready at start/) print order[i] }'
+}
+
+notify_end() {  # a Mac notification when the run ends, saying if a step was skipped by a likely mistake in run.sh
+    local title="Run finished"
+    [ -n "$(flagged_steps)" ] && title="Run finished, a step was skipped: check run.sh"
+    command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"$title\"" 2> /dev/null
+    return 0
 }
 
 stop_step() {  # stop the running step and everything it started; CONT wakes a stopped one so it gets the TERM
@@ -245,7 +289,9 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     if ok "$name"; then echo "-- $name: finished in an earlier attempt, skipping"; return 0; fi
     now=$(date +%s)
     if [ "$STOPPING" = 1 ]; then label="not started (run stopped)"
-    elif ! is_ready "$name"; then label="skipped (not ready)"
+    elif ! is_ready "$name"; then
+        label="skipped (not ready)"
+        [ "$NOT_READY_WHY" = bug ] && label="skipped (ready at start, not now)"
     fi
     case $output in /*) ;; *) output="$RUN_DIR/$output" ;; esac
     if [ -n "$label" ]; then  # a step that doesn't start gets no output folder, so nothing looks half done
@@ -292,20 +338,26 @@ report() {  # print the report, newest result per step; in a run, first record t
 }
 
 report_text() {  # report_text newest|history: one line per step with its newest result, or one per attempt
-    local view=$1 a name status secs begun end output width=30
+    local view=$1 flagged a name status secs begun end output width=30
     echo
     echo "Run report: $(basename "$RUN_DIR")$( [ "$MODE" = dry-run ] && echo " (dry run: expected)")"
-    printf "  %-*s %-32s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
+    flagged=$(flagged_steps)
+    if [ -n "$flagged" ]; then
+        echo "  CHECK run.sh: these steps were ready when the run started but not at their turn, so they were skipped."
+        echo "  An earlier step likely changed what their check tests. Fix the check and run ./run.sh again:"
+        printf '%s\n' "$flagged" | sed 's/^/    /'
+    fi
+    printf "  %-*s %-34s %8s %10s\n" $width "Step" "Status" "Took" "Ended"
     if [ "$view" = newest ]; then
         all_rows | awk -F'\t' '!($2 in row) { order[++n] = $2 } { row[$2] = $0 } END { for (i = 1; i <= n; i++) print row[order[i]] }'
     else
         all_rows
     fi | while IFS=$'\t' read -r a name status secs begun end output; do
         [ "$view" = history ] && [ "$attempts" -gt 1 ] && name="$name (try $a)"
-        printf "  %-*s %-32s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
+        printf "  %-*s %-34s %8s %10s\n" $width "$name" "$status" "$(duration "$secs")" "$(clock "$end")"
     done
     if [ "$attempts" -gt 0 ]; then
-        printf "  %-*s %-32s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
+        printf "  %-*s %-34s %8s %10s\n" $width "Total" "" "$(duration "$total")" "$(at +%H:%M "$now")"
         echo "  Started $(at '+%a %H:%M' "$run_start"); $attempts attempt(s); the total counts running time only"
     fi
     echo "  Outputs:"
@@ -332,7 +384,7 @@ if [ "$MODE" = run ]; then
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started
     trap 'STOPPING=1; stop_step' INT TERM
-    trap 'rm -f running current; report; command -v osascript > /dev/null && osascript -e "display notification \"$(basename "$RUN_DIR")\" with title \"Run finished\"" 2> /dev/null' EXIT
+    trap 'rm -f running current; report; notify_end' EXIT
     command -v caffeinate > /dev/null && { caffeinate -i -w $$ & }  # keep the Mac awake while this runs
     echo "== $(date '+%F %H:%M') attempt $attempt"
 elif [ "$MODE" = dry-run ]; then
