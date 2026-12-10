@@ -7,8 +7,9 @@
 #   ./run.sh                 run the steps, or resume after a stop (steps that finished are skipped)
 #   ./run.sh --dry-run       print the lines and report a run would print, at the times it expects; run no step
 #                            (exit 1 if a step isn't ready)
-#   ./run.sh --progress      print each step as done, running or to do, and the expected end; for the running
-#                            step, its last output, its files and what stopping it now would lose; run nothing
+#   ./run.sh --progress      print each step as done, running, to do, or failed or skipped in the attempt running
+#                            now, and the expected end; for the running step, its last output, its files and what
+#                            stopping it now would lose; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume.
 #                            A step still going 10 seconds later, or at a second Ctrl-C, is killed
 #
@@ -225,10 +226,15 @@ progress_step() {  # progress_step NAME OUTPUT MINUTES KIND
             "$minutes" "$(clock "$end")"
         return 0
     fi
-    TO_DO=$((TO_DO + 1))
     row=$(last_row "$name")
-    status=""
-    [ -n "$row" ] && status=$(printf '%s' "$row" | cut -f3)
+    status="" a=""
+    [ -n "$row" ] && IFS=$'\t' read -r a n status _ <<< "$row"
+    if [ -n "$RUN_PID" ] && [ "$a" = "$run_attempt" ]; then  # failed or skipped in this attempt: not coming back to it
+        printf "  %-8s %-30s %-11s %s in this attempt; the next ./run.sh retries it\n" "${status%% *}" "$name" "$kind" \
+            "$status"
+        return 0
+    fi
+    TO_DO=$((TO_DO + 1))
     if [ -n "$RUN_PID" ] && [ -z "$CUR_NAME" ]; then
         end=$((virtual_now + minutes * 60))
         printf "  %-8s %-30s %-11s about %s min, %s -> %s%s\n" "to do" "$name" "$kind" "$minutes" \

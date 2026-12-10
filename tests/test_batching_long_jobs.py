@@ -151,6 +151,32 @@ class RunTemplateTests(unittest.TestCase):
         self.assertIn('last try: stopped by you; resumes', progress)
         self.assertFalse((self.folder / 'running').exists())
 
+    def test_progress_shows_a_step_that_failed_in_this_attempt_as_failed(self):
+        # Between "Broken" and "Next", Next's readiness check keeps the run going with no step running.
+        make_run(self.folder, '\n'.join([
+            'ready "Next" after "Broken" sleep 4',
+            'step "Broken" out/broken 30 whole false',
+            'step "Next" out/next 1 whole sleep 4',
+            '',
+        ]))
+        process = subprocess.Popen([str(self.folder / 'run.sh')], cwd=self.folder,
+                                   env=dict(os.environ, PATH='/usr/bin:/bin'),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.kill)
+        time.sleep(3)
+        between = self.run_script('--progress').stdout
+        time.sleep(4)
+        during = self.run_script('--progress').stdout
+        process.wait(timeout=20)
+        for progress in between, during:
+            # The run won't come back to Broken in this attempt, so it isn't to do, and its 30 minutes aren't counted.
+            self.assertRegex(progress, r'failed +Broken +whole +failed \(1\) in this attempt; the next \./run\.sh retries it')
+            self.assertNotRegex(progress, r'to do +Broken')
+            self.assertRegex(progress, r'Expected end: .*, in about (\d+s|[01]m\d\ds)\.')
+        self.assertRegex(between, r'to do +Next')
+        self.assertRegex(during, r'running +Next')
+        self.assertIn('to do    Broken', self.run_script('--progress').stdout)  # once the run ends, ./run.sh retries it
+
     def test_ctrl_c_stops_the_step_and_the_rest(self):
         make_run(self.folder, '\n'.join([
             'step "Slow" out/slow 1 checkpoints sleep 30',
