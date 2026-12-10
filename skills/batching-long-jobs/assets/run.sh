@@ -9,7 +9,8 @@
 #                            (exit 1 if a step isn't ready)
 #   ./run.sh --progress      print each step as done, running or to do, and the expected end; for the running
 #                            step, its last output, its files and what stopping it now would lose; run nothing
-#   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume
+#   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume.
+#                            A step still going 10 seconds later, or at a second Ctrl-C, is killed
 #
 # The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
 # until every step is done, or until you stop it.
@@ -48,7 +49,8 @@ attempt=$(( $( [ -f attempts.tsv ] && wc -l < attempts.tsv || echo 0) + 1 ))
 attempt_start=$(date +%s)
 run_start=$( [ -f attempts.tsv ] && head -1 attempts.tsv | cut -f2 || echo "$attempt_start")
 READY_NAMES=() READY_CHECKS=() READY_AFTER=() READY_AT_START=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
-STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0 DRY_ROWS=""
+STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0 DRY_ROWS="" FORCE=0
+STOP_GRACE=10  # seconds a step gets to end after Ctrl-C before it is killed; a second Ctrl-C kills it at once
 
 duration() {  # 12360 -> 3h26m, 125 -> 2m05s, 9 -> 9s
     local s=$1
@@ -269,7 +271,12 @@ notify_end() {  # a Mac notification when the run ends, saying if a step was ski
 }
 
 stop_step() {  # stop the running step and everything it started; CONT wakes a stopped one so it gets the TERM
+    # With FORCE=1 (a second Ctrl-C, or the step outlived STOP_GRACE), KILL instead: a step can ignore TERM, not KILL.
     [ -n "$CURRENT" ] || return 0
+    if [ "$FORCE" = 1 ]; then
+        kill -KILL -- "-$CURRENT" 2>/dev/null || kill -KILL "$CURRENT" 2>/dev/null
+        return 0
+    fi
     kill -TERM -- "-$CURRENT" 2>/dev/null || kill -TERM "$CURRENT" 2>/dev/null
     kill -CONT -- "-$CURRENT" 2>/dev/null || kill -CONT "$CURRENT" 2>/dev/null
 }
@@ -281,7 +288,7 @@ attempt_end() {  # attempt_end EPOCH: set this attempt's end time in attempts.ts
 
 step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND sees STEP_OUT, its output folder)
     # COMMAND reads no input: a question it asks gets end-of-input instead of waiting for someone who is away.
-    local name=$1 output=$2 minutes=$3 kind=$4 now begun status label=""; shift 4
+    local name=$1 output=$2 minutes=$3 kind=$4 now begun status label="" stop_at=""; shift 4
     case $kind in whole|checkpoints) ;; *) echo "step $name: kind must be whole or checkpoints" >&2; exit 2 ;; esac
     STEP_NO=$((STEP_NO + 1))
     [ "$MODE" = dry-run ] && { dry_run_step "$name" "$output" "$minutes" "$kind" "$@"; return; }
@@ -305,8 +312,14 @@ step() {  # step NAME OUTPUT_DIR MINUTES whole|checkpoints COMMAND...  (COMMAND 
     printf "%s\t%s\n" "$name" "$begun" > current
     STEP_OUT=$output "$@" < /dev/null &
     CURRENT=$!
-    while kill -0 "$CURRENT" 2>/dev/null; do
-        if [ "$STOPPING" = 1 ]; then label="stopped by you"; stop_step; break; fi
+    while kill -0 "$CURRENT" 2>/dev/null; do  # after Ctrl-C, wait for the step to end, then kill it if it doesn't
+        if [ "$STOPPING" = 1 ] && [ -z "$stop_at" ]; then label="stopped by you"; stop_step; stop_at=$(date +%s); fi
+        if [ -n "$stop_at" ] && [ "$FORCE" = 0 ] && [ $(($(date +%s) - stop_at)) -ge "$STOP_GRACE" ]; then FORCE=1; fi
+        if [ "$FORCE" = 1 ]; then
+            echo "-- $name: still going after Ctrl-C, killed"
+            stop_step
+            break
+        fi
         sleep 1
     done
     wait "$CURRENT" 2>/dev/null
@@ -383,7 +396,7 @@ if [ "$MODE" = run ]; then
     rm -f current
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started
-    trap 'STOPPING=1; stop_step' INT TERM
+    trap '[ "$STOPPING" = 1 ] && FORCE=1; STOPPING=1; stop_step' INT TERM  # a second Ctrl-C kills the step
     trap 'rm -f running current; report; notify_end' EXIT
     command -v caffeinate > /dev/null && { caffeinate -i -w $$ & }  # keep the Mac awake while this runs
     echo "== $(date '+%F %H:%M') attempt $attempt"

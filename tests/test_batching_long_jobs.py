@@ -225,6 +225,50 @@ class RunTemplateTests(unittest.TestCase):
             os.kill(step_pid, signal.SIGKILL)
             self.fail('the paused step was left running')
 
+    def kill_step(self):
+        """Kill the step whose process ID is in step.pid, if it is still running."""
+        try:
+            os.kill(int((self.folder / 'step.pid').read_text()), signal.SIGKILL)
+        except (FileNotFoundError, ValueError, ProcessLookupError):
+            pass
+
+    def stop_a_step_that_ignores_term(self, grace, interrupts):
+        """Run a step that ignores SIGTERM with STOP_GRACE set to `grace`, and send SIGINT after each delay in `interrupts`."""
+        script = make_run(self.folder, 'step "Stubborn" out/s 1 whole sh -c \'trap "" TERM; echo $$ > "$RUN_DIR/step.pid"; '
+                                       'while :; do sleep 1; done\'\nstep "After" out/after 1 whole true\n')
+        script.write_text(script.read_text().replace('STOP_GRACE=10', 'STOP_GRACE=%d' % grace))
+        process = subprocess.Popen([str(script)], cwd=self.folder, env=dict(os.environ, PATH='/usr/bin:/bin'),
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(process.kill)
+        self.addCleanup(self.kill_step)
+        for delay in interrupts:
+            time.sleep(delay)
+            process.send_signal(signal.SIGINT)
+        output, _ = process.communicate(timeout=15)
+        step_pid = int((self.folder / 'step.pid').read_text())
+        for _ in range(20):
+            try:
+                os.kill(step_pid, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail('the step that ignores SIGTERM was left running')
+        self.assertIn('Stubborn: still going after Ctrl-C, killed', output)
+        self.assertIn('Run report', output)
+        self.assertEqual([r[1:] for r in rows(self.folder)],
+                         [('Stubborn', 'stopped by you'), ('After', 'not started (run stopped)')])
+
+    def test_ctrl_c_kills_a_step_that_ignores_sigterm_after_a_grace_period(self):
+        started = time.time()
+        self.stop_a_step_that_ignores_term(2, [2])
+        self.assertGreaterEqual(time.time() - started, 2 + 2)  # it got STOP_GRACE seconds to end on its own
+
+    def test_a_second_ctrl_c_kills_a_step_that_ignores_sigterm_at_once(self):
+        started = time.time()
+        self.stop_a_step_that_ignores_term(60, [2, 1.5])
+        self.assertLess(time.time() - started, 12)  # long before its 60 second grace period ends
+
     def test_an_attempt_cut_off_by_a_crash_still_counts(self):
         make_run(self.folder, 'step "Quick" out/quick 1 whole true\n'
                               'step "Slow" out/slow 1 checkpoints sh -c \'echo $$ > "$RUN_DIR/step.pid"; exec sleep 30\'\n')
