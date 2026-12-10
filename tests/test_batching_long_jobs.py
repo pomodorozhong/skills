@@ -244,6 +244,19 @@ class RunTemplateTests(unittest.TestCase):
         self.assertEqual(rows(self.folder), [('1', 'Quick', 'ok'), ('2', 'Slow', 'ok')])
         self.assertIn('2 attempt(s)', (self.folder / 'report.txt').read_text())
 
+    def test_a_running_file_whose_process_id_was_reused_is_stale(self):
+        # After a reboot or a hard kill, `running` stays behind and its process ID can belong to another program.
+        make_run(self.folder, 'step "Quick" out/quick 1 whole true\n')
+        other = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        (self.folder / 'running').write_text('%d\t1\t%d\n' % (other.pid, int(time.time())))
+        self.assertIn('not running', self.run_script('--progress').stdout)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rows(self.folder), [('1', 'Quick', 'ok')])
+        self.assertFalse((self.folder / 'running').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

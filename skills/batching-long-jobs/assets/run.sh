@@ -369,9 +369,14 @@ report_text() {  # report_text newest|history: one line per step with its newest
     fi
 }
 
-if [ -f running ]; then  # a run is going if its process is still alive
+is_this_run() {  # is_this_run PID: the process is alive and runs this script, not one that got the PID after a reboot
+    kill -0 "$1" 2> /dev/null || return 1
+    case $(ps -o command= -p "$1" 2> /dev/null) in *"$(basename "$0")"*) return 0 ;; *) return 1 ;; esac
+}
+
+if [ -f running ]; then  # a run is going if its process is still alive; a `running` file left by a crash is stale
     read -r RUN_PID run_attempt run_since < running
-    kill -0 "$RUN_PID" 2> /dev/null || RUN_PID=""
+    is_this_run "$RUN_PID" || RUN_PID=""
 fi
 if [ "$MODE" = run ]; then
     if [ -n "$RUN_PID" ]; then
