@@ -40,7 +40,6 @@ Read, and change nothing:
 - Milestones and their descriptions: what each is for, what it waits on, and its due date.
 - Open PRs and remote branches, so the proposal does not repeat work already in flight. `gh stack view --json` shows only the stack of the checked-out branch, and exits with code 2 when that branch is in none; list the repository's other stacks with `gh api repos/<owner>/<repo>/stacks`.
 - Whether stacked PRs are turned on for the repository: the same `gh api repos/<owner>/<repo>/stacks` call returns `404 Not Found` when they are not.
-- Whether GitHub deletes a PR's branch when the PR merges: `gh api repos/<owner>/<repo> --jq .delete_branch_on_merge`.
 - Recent history on the default branch (`git log --oneline -30`), after fetching it.
 
 If a search or listing fails, say so instead of claiming there is nothing.
@@ -65,7 +64,6 @@ Then show:
 - Assumptions.
 - That the build turns on `git rerere` (Git remembers how conflicts were resolved) in this repository's local Git config, as `gh stack init` requires.
 - Whether stacked PRs are turned on for the repository on GitHub. If they are not, say that the PRs can still be opened as an ordinary chain of PRs, each based on the one below, but GitHub will not show or merge them as a stack.
-- If `delete_branch_on_merge` is `false`, a question recommending turning on **Automatically delete head branches**, so GitHub deletes each remote branch as its PR merges. The setting covers every PR in the repository, not just this stack. Changing a repository setting is outward-facing and needs its own yes, separate from the push approval; say nothing about the setting when it is already on.
 - **Questions:** three to five, only about choices that are costly to change once built: public APIs and names, data and file formats, new dependencies, scope boundaries between PRs, stack order, and behavior users will rely on. Give your recommended answer for each. Skip anything cheap to change during review.
 
 Stop and wait for answers and "go". Apply precise edits without asking again; show the revised plan for substantive ones.
@@ -91,6 +89,6 @@ Before acting on the user's answer to any review round, read [the fold and publi
 
 ## 7. Fold the fixes and publish
 
-Follow step 7 of [the fold and publish reference](references/fold-and-publish.md), reading it first if this session has not. It folds the fixes into their PRs and shows the final review, then asks: "Push these N branches and open the PRs?", naming the delete-branch-on-merge setting change too if it was approved. Stop there; push, change the setting, or open PRs only after that approval.
+Follow step 7 of [the fold and publish reference](references/fold-and-publish.md), reading it first if this session has not. It folds the fixes into their PRs and shows the final review, then asks: "Push these N branches and open the PRs?" Stop there; push or open PRs only after that approval.
 
 Opening the PRs does not authorize merging, force-pushing, or further changes. For merging, and for keeping the stack up to date after a PR merges or the default branch moves ahead, read [the update reference](references/update-stack.md).
