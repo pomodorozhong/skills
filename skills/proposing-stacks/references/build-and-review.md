@@ -1,6 +1,6 @@
 # Build the stack and request a review
 
-Read this after the user approves the plan (step 2 of [SKILL.md](../SKILL.md)) and before building anything. The rules in SKILL.md still apply: the `gh stack` requirements, running it non-interactively, the remote, finding the stack, and the working files.
+Read this after the user approves the plan (step 2 of [SKILL.md](../SKILL.md)) and before building anything. The rules in SKILL.md still apply, including the `gh stack` requirements, and so do the stack rules in `stack-rules.md`, read with this file: running `gh stack` non-interactively, the remote, finding the stack, and the working files.
 
 ## 3. Build the stack
 
