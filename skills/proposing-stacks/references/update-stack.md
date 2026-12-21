@@ -1,6 +1,6 @@
 # Merge and update the stack
 
-Read this when the user asks to merge the stack or part of it, asks to update the remaining PRs, or when a stack this skill opened has a merged PR or a branch that `gh stack view --json` marks with `needsRebase`. The rules in [SKILL.md](../SKILL.md) still apply: the `gh stack` requirements, running it non-interactively, the remote, finding the stack, and the working files.
+Read this when the user asks to merge the stack or part of it, asks to update the remaining PRs, or when a stack this skill opened has a merged PR or a branch that `gh stack view --json` marks with `needsRebase`. The rules in [SKILL.md](../SKILL.md) still apply, including the `gh stack` requirements, and so do the stack rules in `stack-rules.md`, read with this file: running `gh stack` non-interactively, the remote, finding the stack, and the working files.
 
 ## Merge
 

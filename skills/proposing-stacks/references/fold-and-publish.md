@@ -1,6 +1,6 @@
 # Collect feedback, fold, and publish
 
-Read this before acting on the user's answer to the review request (step 5 of [SKILL.md](../SKILL.md)) or to any later review round, if this session has not read it yet: before committing a fix in step 6, or before step 7's push question when the user had no feedback. The rules in SKILL.md still apply, including the working files; so do [the review request template](../assets/review-request.md) and [the title and body rules](build-and-review.md#title-and-body).
+Read this before acting on the user's answer to the review request (step 5 of [SKILL.md](../SKILL.md)) or to any later review round, if this session has not read it yet: before committing a fix in step 6, or before step 7's push question when the user had no feedback. The rules in SKILL.md still apply, and so do the stack rules in `stack-rules.md`, read with this file, including the working files; so do [the review request template](../assets/review-request.md) and [the title and body rules](build-and-review.md#title-and-body).
 
 ## 6. Collect feedback on the review branch
 
