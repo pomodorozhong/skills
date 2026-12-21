@@ -6,8 +6,10 @@ Usage: trial_fold.py [-C REPO] [--tmp-dir DIR] BASE REVIEW BRANCH [BRANCH ...]
 BASE is the stack's base commit, REVIEW the review branch, and the BRANCHes
 are the PR branches, bottom first. The PR branches must still be unchanged:
 each holds its PR's commits on top of the branch below it, and REVIEW holds the
-fix commits (`fixup!`, `amend!`, or `squash!` plus a commit's full hash) on top
-of the top branch.
+fix commits (`fixup!` or `amend!` plus a commit's full hash) on top of the top
+branch. Each `amend!` commit carries the new message after its subject line.
+`squash!` commits are refused: the real fold would stop in an editor to combine
+their messages.
 
 Folds the fixes with `git rebase -i --autosquash --no-update-refs` in a
 temporary detached worktree under DIR (default: the system temporary folder),
@@ -21,7 +23,8 @@ it belongs to, and the conflicting files, aborts the rebase, and removes the
 worktree.
 
 Exit status: 0 when the fold is clean, 1 on a conflict, 2 on bad input, such as
-a fix commit that names no commit in the stack.
+a fix commit that names no commit in the stack, a `squash!` commit, or an
+`amend!` commit with no new message.
 
 Standard library only, so it runs wherever Python 3.8 or later runs.
 """
@@ -96,6 +99,12 @@ def read_stack(repo, base, review, branches):
             raise InputError(f'{fix_hash[:12]} on {review} is not a fix commit: {subject}')
         if not owner(prs, match.group(2)):
             raise InputError(f'{fix_hash[:12]} ({subject}) names no commit in the stack by its full hash')
+        if match.group(1) == 'squash':
+            raise InputError(f'{fix_hash[:12]} ({subject}) is a squash! commit, whose fold opens an editor;'
+                             ' make it a fixup! commit, or an amend! commit to change the message')
+        if match.group(1) == 'amend' and not git(repo, 'log', '-1', '--format=%b', fix_hash).stdout.strip():
+            raise InputError(f'{fix_hash[:12]} ({subject}) is an amend! commit with no new message after its'
+                             ' subject, so the fold would leave the commit with an empty message')
     return base_hash, review_hash, prs, fixes
 
 

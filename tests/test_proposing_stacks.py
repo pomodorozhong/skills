@@ -133,6 +133,22 @@ class TrialFoldTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('full hash', err)
 
+    def test_squash_fix_is_refused(self):
+        self.build_stack()
+        self.commit('a.txt', 'a fixed\n', f'squash! {self.a1}')
+        code, _, err = self.run_script()
+        self.assertEqual(code, 2)
+        self.assertIn('squash!', err)
+        self.assert_cleaned_up()
+
+    def test_amend_without_a_new_message_is_refused(self):
+        self.build_stack()
+        self.commit('a.txt', 'a fixed\n', f'amend! {self.a1}')
+        code, _, err = self.run_script()
+        self.assertEqual(code, 2)
+        self.assertIn('empty message', err)
+        self.assert_cleaned_up()
+
     def test_review_commit_that_is_not_a_fix_is_refused(self):
         self.build_stack()
         self.commit('c.txt', 'c\n', 'feat: add c')
