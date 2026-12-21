@@ -10,7 +10,7 @@
 #   ./run.sh --progress      print each step as done, running or to do, and the expected end; for the running
 #                            step, its last output, its files and what stopping it now would lose; run nothing
 #   Ctrl-C                   stop now; the step running is stopped and the report printed; run again to resume.
-#                            A step still going 10 seconds later, or at a second Ctrl-C, is killed
+#                            A step still going STOP_GRACE seconds later, or at a second Ctrl-C, is killed
 #
 # The steps were chosen to fit the time you said you'd be away, but nothing stops the run at that time: it runs
 # until every step is done, or until you stop it.
@@ -31,7 +31,11 @@ set -u
 export RUN_DIR=$(cd "$(dirname "$0")" && pwd)  # steps can read it too
 cd "$RUN_DIR"
 
-usage() { grep -E '^#   (\./run\.sh|Ctrl-C)' "$0" | sed 's/^# //' >&2; exit 2; }
+STOP_GRACE=10  # seconds a step gets to end after Ctrl-C before it is killed; a second Ctrl-C kills it at once
+usage() {  # the usage lines at the top, with their continuation lines
+    sed -n '/^#   \.\/run\.sh /,/^#$/p' "$0" | sed -e '/^#$/d' -e 's/^# //' -e "s/STOP_GRACE/$STOP_GRACE/" >&2
+    exit 2
+}
 MODE=run
 while [ $# -gt 0 ]; do
     case $1 in
@@ -50,7 +54,6 @@ attempt_start=$(date +%s)
 run_start=$( [ -f attempts.tsv ] && head -1 attempts.tsv | cut -f2 || echo "$attempt_start")
 READY_NAMES=() READY_CHECKS=() READY_AFTER=() READY_AT_START=() WOULD_RUN="|" STOPPING=0 CURRENT="" virtual_now=$attempt_start
 STEP_NO=0 NOT_READY=0 TO_DO=0 RUN_PID="" CUR_NAME="" CUR_BEGUN=0 DRY_ROWS="" FORCE=0
-STOP_GRACE=10  # seconds a step gets to end after Ctrl-C before it is killed; a second Ctrl-C kills it at once
 
 duration() {  # 12360 -> 3h26m, 125 -> 2m05s, 9 -> 9s
     local s=$1

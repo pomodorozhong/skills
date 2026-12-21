@@ -269,6 +269,16 @@ class RunTemplateTests(unittest.TestCase):
         self.stop_a_step_that_ignores_term(60, [2, 1.5])
         self.assertLess(time.time() - started, 12)  # long before its 60 second grace period ends
 
+    def test_usage_shows_every_line_with_the_grace_period(self):
+        script = make_run(self.folder, 'step "Quick" out/quick 1 whole true\n')
+        script.write_text(script.read_text().replace('STOP_GRACE=10', 'STOP_GRACE=7'))
+        result = self.run_script('--no-such-option')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('(exit 1 if a step isn\'t ready)', result.stderr)  # a continuation line
+        self.assertIn('A step still going 7 seconds later, or at a second Ctrl-C, is killed', result.stderr)
+        self.assertNotIn('STOP_GRACE', result.stderr)
+        self.assertEqual(rows(self.folder), [])
+
     def test_an_attempt_cut_off_by_a_crash_still_counts(self):
         make_run(self.folder, 'step "Quick" out/quick 1 whole true\n'
                               'step "Slow" out/slow 1 checkpoints sh -c \'echo $$ > "$RUN_DIR/step.pid"; exec sleep 30\'\n')
