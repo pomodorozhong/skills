@@ -258,5 +258,22 @@ class RunTemplateTests(unittest.TestCase):
         self.assertFalse((self.folder / 'running').exists())
 
 
+    def test_without_a_working_ps_a_live_process_counts_as_running(self):
+        # A minimal system may have no ps, or one without -o or -p: then the run can't tell a reused process ID apart.
+        make_run(self.folder, 'step "Quick" out/quick 1 whole true\n')
+        other = subprocess.Popen(['sleep', '30'])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        (self.folder / 'running').write_text('%d\t1\t%d\n' % (other.pid, int(time.time())))
+        bin_dir = self.folder / 'bin'
+        bin_dir.mkdir()
+        (bin_dir / 'ps').write_text('#!/bin/sh\necho "ps: unknown option" >&2\nexit 1\n')
+        (bin_dir / 'ps').chmod(0o755)
+        result = subprocess.run([str(self.folder / 'run.sh')], cwd=self.folder, capture_output=True, text=True,
+                                env=dict(os.environ, PATH='%s:/usr/bin:/bin' % bin_dir), timeout=60)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('Already running', result.stderr)
+        self.assertEqual(rows(self.folder), [])
+
 if __name__ == '__main__':
     unittest.main()
