@@ -396,7 +396,9 @@ if [ "$MODE" = run ]; then
     rm -f current
     exec > >(tee -a run.log) 2>&1
     set -m  # each step runs in its own process group, so stopping it stops everything it started
-    trap '[ "$STOPPING" = 1 ] && FORCE=1; STOPPING=1; stop_step' INT TERM  # a second Ctrl-C kills the step
+    # A second Ctrl-C only sets FORCE: the step's loop then kills the step and logs it, without missing the
+    # log line when the killed step is gone before the loop looks again.
+    trap 'if [ "$STOPPING" = 1 ]; then FORCE=1; else STOPPING=1; stop_step; fi' INT TERM
     trap 'rm -f running current; report; notify_end' EXIT
     command -v caffeinate > /dev/null && { caffeinate -i -w $$ & }  # keep the Mac awake while this runs
     echo "== $(date '+%F %H:%M') attempt $attempt"
