@@ -29,12 +29,11 @@ Ask for more feedback, or whether the review is done, and stop. If the user give
 
 ### Ask to publish
 
-Ask: "Push these N branches and open the PRs?", and if the user approved turning on delete-branch-on-merge when answering the plan (step 2 of [SKILL.md](../SKILL.md)), name that setting change in the question too, since it changes the repository for every PR and needs that separate yes. Stop. If the user gives more feedback, fix it on the PR's own branch (`gh stack checkout <branch>`, commit, then `gh stack rebase --upstack --no-trunk`), repeat the checks, and show the final review again.
+Ask: "Push these N branches and open the PRs?" Stop. If the user gives more feedback, fix it on the PR's own branch (`gh stack checkout <branch>`, commit, then `gh stack rebase --upstack --no-trunk`), repeat the checks, and show the final review again.
 
 ### Publish and verify
 
 - Immediately before publishing, confirm each branch tip still matches the last commit listed for it in the approved `review.md`, and that no PR exists for any of the branches and none of them exists on the remote yet (`git ls-remote --heads origin <branch>` prints nothing). `gh stack push` force-pushes with a lease, so it would overwrite a remote branch of the same name; if one exists, stop and ask. Any change needs a new approval. Do not rebase onto a newer default branch here; that changes what was approved.
-- If the user approved turning on delete-branch-on-merge when answering the plan (step 2 of [SKILL.md](../SKILL.md)), turn it on first with `gh api -X PATCH repos/<owner>/<repo> -f delete_branch_on_merge=true` and check that it reads back `true`. If the call fails, such as without admin rights, report it and go on; the branches then stay on the remote until the clean-up.
 - Push every branch with `gh stack push`.
 - Open each PR bottom first with `gh pr create --base <branch below> --head <branch> --title "<approved title>" --body-file <working files>/body-<position>.md`, which holds the exact approved body. `gh stack submit --auto` would write its own titles and bodies, so the PRs are opened first. Add no labels, reviewers, or comments that were not shown.
 - Check that every branch now has its open PR (`gh pr list --head <branch>`), then group them into a stack on GitHub with `gh stack submit --auto`. It finds the open PRs, so it creates none, keeps them ready for review, links them as a stack, and records each PR in the local stack. Do not use `gh stack link`, which is for branches managed by other tools and records nothing locally. If grouping fails, report it and leave the PRs open; exit code 9 means stacked PRs are not turned on for the repository, so the PRs stay an ordinary chain of PRs, each based on the one below.
